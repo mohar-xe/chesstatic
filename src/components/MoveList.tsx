@@ -1,0 +1,85 @@
+import { useEffect, useMemo, useRef } from 'react';
+import type { Classification } from '../chess/review';
+import { ClassificationBadge } from './ClassificationBadge';
+
+export type MoveListItem = {
+  san: string;
+  classification?: Classification;
+};
+
+type Props = {
+  moves: MoveListItem[];
+  /** Selected ply (0-based within this list), or null. */
+  selected?: number | null;
+  onSelect?: (ply: number) => void;
+  maxHeight?: number;
+  emptyMessage?: string;
+};
+
+export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, emptyMessage = 'No moves yet.' }: Props) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const rows = useMemo(() => {
+    const result: { number: number; white?: { item: MoveListItem; ply: number }; black?: { item: MoveListItem; ply: number } }[] = [];
+    for (let i = 0; i < moves.length; i += 2) {
+      result.push({
+        number: i / 2 + 1,
+        white: { item: moves[i], ply: i },
+        black: i + 1 < moves.length ? { item: moves[i + 1], ply: i + 1 } : undefined,
+      });
+    }
+    return result;
+  }, [moves]);
+
+  useEffect(() => {
+    if (selected === null) return;
+    const container = scrollRef.current;
+    if (!container) return;
+    const active = container.querySelector<HTMLElement>('[data-selected="true"]');
+    active?.scrollIntoView({ block: 'nearest' });
+  }, [selected, moves.length]);
+
+  if (moves.length === 0) {
+    return <p className="muted move-list-empty">{emptyMessage}</p>;
+  }
+
+  const renderMove = (entry: { item: MoveListItem; ply: number } | undefined) => {
+    if (!entry) return <span className="move-cell" />;
+    const isSelected = selected === entry.ply;
+    const content = (
+      <>
+        <span className="move-san">{entry.item.san}</span>
+        {entry.item.classification && <ClassificationBadge classification={entry.item.classification} />}
+      </>
+    );
+    if (!onSelect) {
+      return (
+        <span className={`move-cell ${isSelected ? 'selected' : ''}`} data-selected={isSelected}>
+          {content}
+        </span>
+      );
+    }
+    return (
+      <button
+        type="button"
+        className={`move-cell move-button ${isSelected ? 'selected' : ''}`}
+        data-selected={isSelected}
+        onClick={() => onSelect(entry.ply)}
+      >
+        {content}
+      </button>
+    );
+  };
+
+  return (
+    <div className="move-list" ref={scrollRef} style={{ maxHeight }}>
+      {rows.map((row) => (
+        <div className="move-row" key={row.number}>
+          <span className="move-number">{row.number}.</span>
+          {renderMove(row.white)}
+          {renderMove(row.black)}
+        </div>
+      ))}
+    </div>
+  );
+}
