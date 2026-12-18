@@ -29,6 +29,8 @@ browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing
   — shown as class-coloured move boxes with circular corner signs, a matching detail card and themed key-moment cards
 - **Checkmate finale** — on a mating move (Play or Review) the mated king topples, rings and confetti fire around a
   spotlight, and a result banner offers Replay plus Review game / analysis
+- **On-board move coin** — a vivid classification-coloured coin with the move's glyph rides the destination square's
+  corner in Review, sliding with a spring, popping on landing, scaling with the board and following board flips
 - **Opening recognition** — 135 main lines name the opening (e.g. “Ruy Lopez: Closed”) and mark book plies
 - **Key moments** — the game's turning points (sacrifices, only-moves, blunders) as click-to-jump cards
 - Eval graph (White win probability) — click or drag anywhere to jump; ← → / Home / End navigate, Space toggles
@@ -85,9 +87,9 @@ Browser (static SPA — Cloudflare Workers static assets / Pages)
     results (no account, survives reloads)
   - `src/hooks/useChessGame.ts` — game state machine + bot turn effect
   - `src/components/` — `BoardArea`, `EvalBar`, `EvalGraph`, `MoveList`, `PlayPanel`, `ReviewPanel`,
-    `ClassificationBadge`, `CheckmateFinale` (spotlight, topple, rings, confetti, result banner), `pieces.tsx`
-    (custom SVG symbols + `<PieceDefs>`/`MiniPiece`), `pieceSet.tsx` (piece renderer factory, optional toppled king),
-    `Snackbar`
+    `ClassificationBadge`, `CheckmateFinale` (spotlight, topple, rings, confetti, result banner), `SquareBadge`
+    (on-board move coin), `pieces.tsx` (custom SVG symbols + `<PieceDefs>`/`MiniPiece`), `pieceSet.tsx` (piece
+    renderer factory, optional toppled king), `Snackbar`
   - `src/lib/toast.ts` — tiny pub/sub for snackbar messages
   - `src/index.css` — Material 3 tokens (dark/light), layout, board palette, classification colours, responsive rules
   - `index.html` — fonts, meta/theme-color, pre-paint theme bootstrap script

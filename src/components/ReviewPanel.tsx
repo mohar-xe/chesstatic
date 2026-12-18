@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Arrow } from 'react-chessboard';
 import { BoardArea } from './BoardArea';
+import { SquareBadge } from './SquareBadge';
 import { EvalBar } from './EvalBar';
 import { EvalGraph } from './EvalGraph';
 import { MoveList } from './MoveList';
@@ -445,6 +446,12 @@ export function ReviewPanel({ job }: Props) {
                 lastMoveSan={run && viewPly >= 0 ? run.moves[viewPly]?.san : undefined}
                 lastMovePly={viewPly}
                 arrows={arrows}
+              />
+              <SquareBadge
+                square={reviewedMove ? reviewedMove.to : null}
+                classification={reviewedMove ? reviewedMove.classification : null}
+                orientation={orientation}
+                ply={viewPly}
               />
             </div>
           </div>
