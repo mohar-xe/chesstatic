@@ -151,7 +151,10 @@ export function PlayPanel({ onReview }: Props) {
                 orientation={orientation}
                 interactive
                 lastMove={snapshot.lastMove}
+                lastMoveSan={snapshot.moves[snapshot.moves.length - 1]?.san}
+                lastMovePly={snapshot.moves.length - 1}
                 onMove={game.tryMove}
+                onReviewFinish={handleReview}
               />
             </div>
           </div>

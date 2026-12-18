@@ -438,7 +438,14 @@ export function ReviewPanel({ job }: Props) {
           <div className="board-row">
             <EvalBar evaluation={barEval} orientation={orientation} />
             <div className="board-wrap">
-              <BoardArea fen={displayFen} orientation={orientation} lastMove={lastMove} arrows={arrows} />
+              <BoardArea
+                fen={displayFen}
+                orientation={orientation}
+                lastMove={lastMove}
+                lastMoveSan={run && viewPly >= 0 ? run.moves[viewPly]?.san : undefined}
+                lastMovePly={viewPly}
+                arrows={arrows}
+              />
             </div>
           </div>
           <ReviewStrip {...stripProps(bottomSide)} />
@@ -709,7 +716,12 @@ export function ReviewPanel({ job }: Props) {
                 maxHeight={300}
               />
               <div className="divider" />
-              <div className="detail move-detail">
+              <div className={`detail move-detail${reviewedMove ? ` mc-${reviewedMove.classification}` : ''}`}>
+                {reviewedMove && (
+                  <span className="detail-corner" key={viewPly} aria-hidden="true">
+                    {CLASSIFICATION_META[reviewedMove.classification].symbol}
+                  </span>
+                )}
                 {reviewedMove ? (
                   <>
                     <div className="detail-head">
@@ -804,7 +816,7 @@ export function ReviewPanel({ job }: Props) {
                     <button
                       type="button"
                       key={moment.ply}
-                      className={`moment keymoment ripple${viewPly === moment.ply ? ' active' : ''}`}
+                      className={`moment keymoment ripple mc-${moment.classification}${viewPly === moment.ply ? ' active' : ''}`}
                       onClick={() => goPly(moment.ply)}
                     >
                       <ClassificationBadge classification={moment.classification} />

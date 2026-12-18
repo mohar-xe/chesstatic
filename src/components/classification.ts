@@ -12,7 +12,7 @@ export const CLASSIFICATION_META: Record<Classification, ClassificationMeta> = {
   brilliant: {
     label: 'Brilliant',
     symbol: '!!',
-    color: '#5eead4',
+    color: '#2eb6ab',
     description: 'A sound and stunning sacrifice.',
   },
   great: {

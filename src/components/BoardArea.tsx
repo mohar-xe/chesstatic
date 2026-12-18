@@ -6,7 +6,9 @@ import {
   type SquareHandlerArgs,
 } from 'react-chessboard';
 import { Chess, type Square } from 'chess.js';
-import { CUSTOM_PIECES, MiniPiece } from './pieces';
+import { makePieceSet } from './pieceSet';
+import { MiniPiece } from './pieces';
+import { CheckmateFinale } from './CheckmateFinale';
 
 export type BoardMoveHandler = (from: string, to: string, promotion?: string) => boolean;
 
@@ -18,7 +20,13 @@ type Props = {
   movableColor?: 'w' | 'b';
   onMove?: BoardMoveHandler;
   lastMove?: { from: string; to: string } | null;
+  /** SAN of the last move, used by the checkmate finale. */
+  lastMoveSan?: string;
+  /** Zero-based ply of the last move, used by the checkmate finale. */
+  lastMovePly?: number;
   arrows?: Arrow[];
+  /** When set, the checkmate banner offers a "Review game" action. */
+  onReviewFinish?: () => void;
 };
 
 // Material 3 "chess green" board palette (matches src/index.css tokens).
@@ -41,6 +49,13 @@ function pieceColor(pieceType: string | undefined): 'w' | 'b' | null {
   return first === 'w' || first === 'b' ? first : null;
 }
 
+/** True for light board squares (a1 is dark, e4 is light). */
+function isLightSquare(square: string): boolean {
+  const file = square.charCodeAt(0) - 97;
+  const rank = Number(square[1]) - 1;
+  return (file + rank) % 2 === 1;
+}
+
 export function BoardArea({
   fen,
   orientation,
@@ -48,11 +63,15 @@ export function BoardArea({
   movableColor,
   onMove,
   lastMove = null,
+  lastMoveSan,
+  lastMovePly = 0,
   arrows,
+  onReviewFinish,
 }: Props) {
   const [selected, setSelected] = useState<string | null>(null);
   const [targets, setTargets] = useState<string[]>([]);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: string; to: string } | null>(null);
+  const [mateDismissed, setMateDismissed] = useState(false);
 
   const chess = useMemo(() => {
     try {
@@ -66,6 +85,7 @@ export function BoardArea({
     setSelected(null);
     setTargets([]);
     setPendingPromotion(null);
+    setMateDismissed(false);
   }, [fen]);
 
   const turn = chess?.turn() ?? 'w';
@@ -76,32 +96,50 @@ export function BoardArea({
     if (!chess) return styles;
 
     if (lastMove) {
-      styles[lastMove.from] = { backgroundColor: 'color-mix(in srgb, var(--board-hl) 58%, transparent)' };
-      styles[lastMove.to] = { backgroundColor: 'color-mix(in srgb, var(--board-hl) 58%, transparent)' };
+      styles[lastMove.from] = { backgroundColor: 'color-mix(in srgb, var(--board-hl) 46%, transparent)' };
+      styles[lastMove.to] = { backgroundColor: 'color-mix(in srgb, var(--board-hl) 46%, transparent)' };
     }
     if (chess.inCheck()) {
       const kingSquare = findKingSquare(chess, chess.turn());
       if (kingSquare) {
         styles[kingSquare] = {
-          background:
+          backgroundImage:
             'radial-gradient(circle, color-mix(in srgb, var(--error) 88%, transparent) 0%, color-mix(in srgb, var(--error) 45%, transparent) 42%, transparent 72%)',
         };
       }
     }
     if (selected) {
-      styles[selected] = { backgroundColor: 'color-mix(in srgb, var(--primary) 50%, transparent)' };
+      styles[selected] = {
+        backgroundColor: 'color-mix(in srgb, var(--board-hl) 68%, transparent)',
+        boxShadow: 'inset 0 0 0 3px color-mix(in srgb, var(--board-hl) 95%, transparent)',
+      };
     }
     for (const target of targets) {
       const isCapture = Boolean(chess.get(target as Square));
-      styles[target] = isCapture
-        ? { boxShadow: 'inset 0 0 0 4px color-mix(in srgb, var(--on-surface) 42%, transparent)' }
-        : {
-            backgroundImage:
-              'radial-gradient(circle, color-mix(in srgb, var(--on-surface) 36%, transparent) 0%, color-mix(in srgb, var(--on-surface) 36%, transparent) 16%, transparent 18%)',
-          };
+      // Board squares are always the same green tones, independent of UI theme,
+      // so pick a dark hint on light squares and a light hint on dark squares.
+      const light = isLightSquare(target);
+      if (isCapture) {
+        styles[target] = {
+          boxShadow: `inset 0 0 0 4px ${light ? 'rgba(24, 36, 16, 0.55)' : 'rgba(247, 249, 240, 0.68)'}`,
+        };
+      } else {
+        const dot = light ? 'rgba(24, 36, 16, 0.42)' : 'rgba(247, 249, 240, 0.55)';
+        styles[target] = {
+          backgroundImage: `radial-gradient(circle, ${dot} 0%, ${dot} 16%, transparent 18%)`,
+        };
+      }
     }
     return styles;
   }, [chess, lastMove, selected, targets]);
+
+  // Checkmate finale: only once the mating move is known (never on a loaded FEN).
+  const matedKingSquare = chess && chess.isCheckmate() ? findKingSquare(chess, chess.turn()) : null;
+  const showFinale = Boolean(matedKingSquare && lastMove && lastMoveSan && !mateDismissed);
+  const pieces = useMemo(
+    () => makePieceSet(showFinale ? matedKingSquare : null),
+    [showFinale, matedKingSquare],
+  );
 
   if (!chess) {
     return (
@@ -110,6 +148,9 @@ export function BoardArea({
       </div>
     );
   }
+
+  const winner = chess.turn() === 'w' ? 'Black' : 'White';
+  const result = winner === 'White' ? '1-0' : '0-1';
 
   const canMovePiece = (square: string): boolean => {
     if (!interactive) return false;
@@ -176,12 +217,12 @@ export function BoardArea({
   };
 
   return (
-    <div className="board-frame">
+    <div className={`board-frame${orientation === 'black' ? ' flipped' : ''}`}>
       <Chessboard
         options={{
           position: fen,
           boardOrientation: orientation,
-          pieces: CUSTOM_PIECES,
+          pieces,
           onPieceDrop: handlePieceDrop,
           onSquareClick: handleSquareClick,
           canDragPiece: ({ piece, square }) =>
@@ -217,6 +258,18 @@ export function BoardArea({
             </div>
           </div>
         </div>
+      )}
+      {showFinale && matedKingSquare && lastMoveSan && (
+        <CheckmateFinale
+          kingSquare={matedKingSquare}
+          orientation={orientation}
+          san={lastMoveSan}
+          ply={lastMovePly}
+          winner={winner}
+          result={result}
+          onDismiss={() => setMateDismissed(true)}
+          onReviewGame={onReviewFinish}
+        />
       )}
     </div>
   );

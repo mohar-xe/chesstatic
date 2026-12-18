@@ -26,6 +26,9 @@ browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing
 - Stockfish WASM analysis at Quick (10) / Standard (13) / Deep (16) depth, with progress bar and cancel
 - Per-player **accuracy %** (Lichess win-probability formula) and average centipawn loss
 - Per-move classifications: **Brilliant !!, Great !, Best ★, Excellent ✓, Good ✓, Inaccuracy ?!, Mistake ?, Blunder ??, Forced →, Book ▣**
+  — shown as class-coloured move boxes with circular corner signs, a matching detail card and themed key-moment cards
+- **Checkmate finale** — on a mating move (Play or Review) the mated king topples, rings and confetti fire around a
+  spotlight, and a result banner offers Replay plus Review game / analysis
 - **Opening recognition** — 135 main lines name the opening (e.g. “Ruy Lopez: Closed”) and mark book plies
 - **Key moments** — the game's turning points (sacrifices, only-moves, blunders) as click-to-jump cards
 - Eval graph (White win probability) — click or drag anywhere to jump; ← → / Home / End navigate, Space toggles
@@ -41,6 +44,8 @@ browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing
   first paint
 - Original rounded **custom SVG piece set** (no third-party artwork), green board palette, animated transports and
   accuracy rings
+- Legal-move dots and capture rings pick a dark ink on light squares and a light ink on dark squares, so they stay
+  visible in both themes regardless of the UI palette
 - Responsive: two-column desktop layout, single column under 1120 px, mobile bottom navigation, icon-only engine chip
   and full-width cards under 760 px
 - Type: Roboto Flex + Roboto Mono, icons via Material Symbols Rounded (Google Fonts, with system fallbacks)
@@ -80,7 +85,9 @@ Browser (static SPA — Cloudflare Workers static assets / Pages)
     results (no account, survives reloads)
   - `src/hooks/useChessGame.ts` — game state machine + bot turn effect
   - `src/components/` — `BoardArea`, `EvalBar`, `EvalGraph`, `MoveList`, `PlayPanel`, `ReviewPanel`,
-    `ClassificationBadge`, `pieces.tsx` (custom SVG piece symbols + react-chessboard renderer), `Snackbar`
+    `ClassificationBadge`, `CheckmateFinale` (spotlight, topple, rings, confetti, result banner), `pieces.tsx`
+    (custom SVG symbols + `<PieceDefs>`/`MiniPiece`), `pieceSet.tsx` (piece renderer factory, optional toppled king),
+    `Snackbar`
   - `src/lib/toast.ts` — tiny pub/sub for snackbar messages
   - `src/index.css` — Material 3 tokens (dark/light), layout, board palette, classification colours, responsive rules
   - `index.html` — fonts, meta/theme-color, pre-paint theme bootstrap script

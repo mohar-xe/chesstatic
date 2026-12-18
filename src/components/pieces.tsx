@@ -1,6 +1,3 @@
-import type { CSSProperties } from 'react';
-import type { PieceRenderObject } from 'react-chessboard';
-
 /**
  * Custom rounded piece set (matches the Material 3 redesign). Symbols are
  * rendered once by <PieceDefs /> and referenced with <use>. Colours come from
@@ -69,41 +66,6 @@ export function PieceDefs() {
     </svg>
   );
 }
-
-type PieceProps = { fill?: string; square?: string; svgStyle?: CSSProperties };
-
-function makePiece(color: 'w' | 'b', type: string) {
-  return function BoardPiece({ svgStyle }: PieceProps = {}) {
-    return (
-      <svg
-        viewBox="0 0 48 48"
-        width="100%"
-        height="100%"
-        className={`board-piece ${color}`}
-        style={svgStyle}
-        aria-hidden="true"
-        focusable="false"
-      >
-        <use href={`#cs-p-${type}`} />
-      </svg>
-    );
-  };
-}
-
-export const CUSTOM_PIECES: PieceRenderObject = {
-  wP: makePiece('w', 'p'),
-  wR: makePiece('w', 'r'),
-  wN: makePiece('w', 'n'),
-  wB: makePiece('w', 'b'),
-  wQ: makePiece('w', 'q'),
-  wK: makePiece('w', 'k'),
-  bP: makePiece('b', 'p'),
-  bR: makePiece('b', 'r'),
-  bN: makePiece('b', 'n'),
-  bB: makePiece('b', 'b'),
-  bQ: makePiece('b', 'q'),
-  bK: makePiece('b', 'k'),
-};
 
 /** Small decorative piece used in player strips (king of the given side). */
 export function MiniPiece({ color, type = 'k' }: { color: 'w' | 'b'; type?: string }) {

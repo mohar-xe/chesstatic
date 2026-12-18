@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { Classification } from '../chess/review';
-import { ClassificationBadge } from './ClassificationBadge';
+import { CLASSIFICATION_META } from './classification';
 
 export type MoveListItem = {
   san: string;
@@ -53,20 +53,10 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
   const renderMove = (entry: { item: MoveListItem; ply: number } | undefined) => {
     if (!entry) return <span className="move-cell" />;
     const isSelected = selected === entry.ply;
-    const content = (
-      <>
-        <span className="san">{entry.item.san}</span>
-        {entry.item.classification && <ClassificationBadge classification={entry.item.classification} />}
-      </>
-    );
-    if (!onSelect) {
-      return (
-        <span className={`move move-static${isSelected ? ' sel' : ''}`} data-selected={isSelected}>
-          {content}
-        </span>
-      );
-    }
-    return (
+    const classification = entry.item.classification;
+    const meta = classification ? CLASSIFICATION_META[classification] : null;
+    const content = <span className="san">{entry.item.san}</span>;
+    const cell = onSelect ? (
       <button
         type="button"
         className={`move move-button ripple${isSelected ? ' sel selected' : ''}`}
@@ -75,6 +65,28 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
       >
         {content}
       </button>
+    ) : (
+      <span className={`move move-static${isSelected ? ' sel' : ''}`} data-selected={isSelected}>
+        {content}
+      </span>
+    );
+
+    if (!classification || !meta) return cell;
+
+    return (
+      <span
+        className={`move-box mc-${classification}${isSelected ? ' sel-box' : ''}`}
+        data-ply={entry.ply}
+      >
+        {cell}
+        <span
+          className="corner-badge"
+          style={{ '--bi': entry.ply } as CSSProperties}
+          aria-hidden="true"
+        >
+          {meta.symbol}
+        </span>
+      </span>
     );
   };
 
