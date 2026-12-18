@@ -105,6 +105,35 @@ export function importPgn(pgn: string): GameImport {
   };
 }
 
+/** Human-readable label for a PGN taken from its headers (empty if none). */
+export function describePgn(pgn: string): string {
+  const tag = (name: string) => new RegExp(`\\[${name}\\s+"([^"]*)"\\]`).exec(pgn)?.[1]?.trim() ?? '';
+  const white = tag('White');
+  const black = tag('Black');
+  const event = tag('Event');
+  const date = tag('Date').match(/\d{4}/)?.[0] ?? '';
+  const players = white && black ? `${white} vs ${black}` : '';
+  return [event && event !== '?' ? event : '', players, date].filter(Boolean).join(', ').slice(0, 100);
+}
+
+/** Build a PGN string from a review run (used to save reviews in history). */
+export function runToPgn(run: GameImport, label = 'Chesstatic game'): string {
+  try {
+    const chess = new Chess(run.startFen);
+    for (const move of run.moves) chess.move(move.san);
+    chess.setHeader('Event', label);
+    return chess.pgn();
+  } catch {
+    // Fallback: movetext only — still valid PGN.
+    const parts: string[] = [];
+    run.moves.forEach((move, i) => {
+      if (move.color === 'w') parts.push(`${Math.floor(i / 2) + 1}.`);
+      parts.push(move.san);
+    });
+    return parts.join(' ');
+  }
+}
+
 /** Convert a UCI move into SAN for the given position (null if illegal). */
 export function uciToSan(fen: string, uci: string | null): string | null {
   if (!uci || uci.length < 4) return null;

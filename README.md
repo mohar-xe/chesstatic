@@ -6,9 +6,10 @@ Play chess against a bot or a friend, then get an **unlimited, free game review*
 classifications, eval graph and best-move arrows. Everything the big sites charge for is computed **in the visitor's
 browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing runs on free, no-credit-card hosting.
 
-> **Phase 0 (this repo): Game Review.** Play tab (vs bot / two players, full rules, promotion picker, undo, resign, PGN
-> export) + Game Review tab (PGN import or one-click review of your game). Accounts, multiplayer, puzzles and lessons are
-> planned next — see [Roadmap](#roadmap).
+> **Current: Phase 1 — Play + Game Review + review extras.** Play tab (vs bot / two players, full rules, promotion
+> picker, undo, resign, PGN export) + Game Review tab (PGN import or one-click review) with opening recognition, book
+> moves, brilliant/great heuristics, key moments and locally saved review history. Accounts, multiplayer, puzzles and
+> lessons are planned next — see [Roadmap](#roadmap).
 
 ## Features
 
@@ -23,15 +24,26 @@ browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing
 - Paste any PGN or review your just-played game
 - Stockfish WASM analysis at Quick (10) / Standard (13) / Deep (16) depth, with progress bar and cancel
 - Per-player **accuracy %** (Lichess win-probability formula) and average centipawn loss
-- Per-move classifications: **Best ★, Excellent ✓, Good ✓, Inaccuracy ?!, Mistake ?, Blunder ??, Forced →**
+- Per-move classifications: **Brilliant !!, Great !, Best ★, Excellent ✓, Good ✓, Inaccuracy ?!, Mistake ?, Blunder ??, Forced →, Book ▤**
+- **Opening recognition** — 135 main lines name the opening (e.g. “Ruy Lopez: Closed”) and mark book plies
+- **Key moments** — the game's turning points (sacrifices, only-moves, blunders) as click-to-jump cards
 - Eval graph (White win probability) — click anywhere to jump; ← → / Home / End keyboard navigation
 - Eval bar, board arrows for the best move and the played move, engine line in SAN, per-move accuracy & cp loss
-- Results cached by FEN, so re-analysing a game is instant
+- **Recent reviews** saved in the browser (PGN, depth, accuracy, opening) — re-open one in under a second
+- Position results cached by `depth|fen` and persisted, so re-analysing a known game is near-instant
+
+How the extra labels are decided (all heuristics, documented in `classifyMove` in `src/chess/review.ts`):
+- **Book**: the move follows one of the 135 curated opening lines (each validated as legal by the smoke test), unless
+  the engine shows it is a real error.
+- **Brilliant**: a sound sacrifice — the mover gives up ≥ 150 cp of material after the opponent's best reply (or mates
+  immediately), loses ≤ 50 cp, and still has at least an even game.
+- **Great**: the engine's best move, played within 30 cp, when its second choice (MultiPV 2) is at least 8 win% worse,
+  the mover is not lost and not already coasting (win% after between 50 and 90).
 
 ## Architecture
 
 ```
-Browser (static SPA — Cloudflare Pages)
+Browser (static SPA — Cloudflare Workers static assets / Pages)
  ├─ chess.js                     rules, PGN/FEN, legal moves
  ├─ react-chessboard             board UI
  └─ Stockfish 17.1 Lite (WASM)   Web Worker, ~7 MB, lazy-loaded & cached
@@ -46,9 +58,13 @@ Browser (static SPA — Cloudflare Pages)
   headers, so it works on any static host including mobile browsers.
 - **Code map:**
   - `src/engine/` — UCI protocol parser, serialized `UciEngine` client (transport-agnostic), Web Worker singleton
-  - `src/chess/review.ts` — pure review maths: score → White eval, win probability, accuracy, move classification,
-    cached analyzer, `runReview` pipeline
-  - `src/chess/game.ts` — move records, PGN import, SAN helpers, sample game
+  - `src/chess/review.ts` — pure review maths: score → White eval, win probability, accuracy, move classification
+    (book/brilliant/great heuristics, sacrifice + MultiPV-2 detection), `findKeyMoments`, cached analyzer (keyed by
+    `depth|fen`), `runReview` pipeline
+  - `src/chess/openings.ts` — 135-line opening book: opening names, book-play cutoff, SAN normalisation
+  - `src/chess/game.ts` — move records, PGN import/describe/export, SAN helpers, sample game
+  - `src/lib/reviewHistory.ts`, `src/lib/analysisCache.ts` — localStorage persistence for recent reviews and position
+    results (no account, survives reloads)
   - `src/hooks/useChessGame.ts` — game state machine + bot turn effect
   - `src/components/` — `BoardArea`, `EvalBar`, `EvalGraph`, `MoveList`, `PlayPanel`, `ReviewPanel`, badges
   - `scripts/smoke.ts` — runs the real WASM engine through the same TS code in Node
@@ -59,7 +75,7 @@ Browser (static SPA — Cloudflare Pages)
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # type-check + production build into dist/
-npm run smoke      # Node smoke test: engine boot, bot search, full sample-game review
+npm run smoke      # Node smoke test: heuristics, opening book legality, engine boot, full sample-game review
 npm run lint       # oxlint
 ```
 
@@ -106,9 +122,9 @@ zero-config choice.
 
 | Phase | Scope | Status |
 |---|---|---|
-| **P0** | Static SPA, play vs bot / 2P, Game Review with Stockfish WASM, Cloudflare Pages deploy config | ✅ this repo |
-| **P1** | Game review extras: brilliant/great/book heuristics, opening explorer, review history | next |
-| **P2** | Accounts + profiles + saved games (Cloudflare Worker + D1 + Better Auth) | planned |
+| **P0** | Static SPA, play vs bot / 2P, Game Review with Stockfish WASM, Cloudflare deploy config | ✅ live |
+| **P1** | Brilliant/great/book heuristics (MultiPV 2), 135-line opening book + opening names, key moments, review history + persisted position cache | ✅ live |
+| **P2** | Accounts + profiles + saved games (Cloudflare Worker + D1 + Better Auth) | next |
 | **P3** | Realtime multiplayer: Durable Object game rooms, authoritative clocks, matchmaking, Glicko-2, chat | planned |
 | **P4** | Puzzles: Lichess CC0 puzzle DB, Puzzle Rush, puzzle rating | planned |
 | **P5** | Lessons (MDX), themes, insights/stats, friends & clubs, PWA polish | planned |

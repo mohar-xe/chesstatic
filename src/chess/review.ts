@@ -1,9 +1,13 @@
 import { Chess } from 'chess.js';
 import type { UciEngine } from '../engine/engine';
 import type { Score } from '../engine/protocol';
+import { findOpening, type OpeningMatch } from './openings';
 
 /** Centipawn value that saturates normal evaluations (±20 pawns). */
 export const CP_CLAMP = 2000;
+
+/** Approximate piece values for sacrifice detection (centipawns). */
+export const PIECE_VALUES: Record<string, number> = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
 
 export type WhiteEval = {
   /** Evaluation in centipawns from White's point of view (clamped). */
@@ -18,6 +22,11 @@ export type PositionAnalysis = {
   eval: WhiteEval;
   bestMove: string | null;
   pv: string[];
+  /**
+   * Engine's second-best line (MultiPV 2), when available. Used to tell a
+   * genuinely "only good move" (Great) apart from a routine best move.
+   */
+  alt?: { move: string | null; eval: WhiteEval } | null;
 };
 
 export type Classification =
@@ -65,6 +74,8 @@ export type ReviewSummary = {
   accuracy: Record<'w' | 'b', number>;
   avgCpLoss: Record<'w' | 'b', number>;
   counts: Record<'w' | 'b', Record<Classification, number>>;
+  /** Opening name and book depth detected from the SAN move list. */
+  opening: OpeningMatch | null;
 };
 
 export function clamp(value: number, min: number, max: number): number {
@@ -88,14 +99,66 @@ export function winProbabilityWhite(ev: WhiteEval): number {
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * ev.cp)) - 1);
 }
 
-export function classifyMove(input: {
+/** Material balance (White minus Black) in approximate centipawns. */
+export function materialBalance(fen: string): number {
+  const placement = fen.split(' ')[0] ?? '';
+  let balance = 0;
+  for (const ch of placement) {
+    const value = PIECE_VALUES[ch.toLowerCase()];
+    if (value === undefined) continue;
+    balance += ch === ch.toLowerCase() ? -value : value;
+  }
+  return balance;
+}
+
+/** Play one UCI move on a FEN and return the resulting FEN (null if illegal). */
+export function applyUciToFen(fen: string, uci: string): string | null {
+  if (uci.length < 4) return null;
+  try {
+    const chess = new Chess(fen);
+    const move = chess.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    return move ? chess.fen() : null;
+  } catch {
+    return null;
+  }
+}
+
+export type ClassifyInput = {
   playedBest: boolean;
   onlyMove: boolean;
   cpLoss: number;
   winDrop: number;
-}): Classification {
-  const { playedBest, onlyMove, cpLoss, winDrop } = input;
+  /** Move is inside the opening book. */
+  book?: boolean;
+  /** The move gives up at least a piece's worth of material and stays good. */
+  sacrifice?: boolean;
+  /** Engine's second-best move is clearly worse (mover's win% gap). */
+  onlyGood?: boolean;
+  /** Mover's win probability after the move (0..100). */
+  moverWinAfter?: number;
+};
+
+/**
+ * Move classification, roughly in the spirit of chess.com's labels:
+ *
+ *   book → forced → brilliant → great → best → blunder/mistake/inaccuracy/good/excellent
+ *
+ * `brilliant` and `great` are heuristics, not ground truth:
+ *  - Brilliant: a sound material sacrifice (≥ 2 pawns given up after the
+ *    opponent's best reply, or a mating sacrifice) that keeps at least an
+ *    equal game for the mover and loses almost nothing (≤ 50 cp).
+ *  - Great: the best move, played accurately (≤ 30 cp), when the engine's
+ *    second choice is at least 8 win% worse, the mover is not lost and not
+ *    already coasting (win% after between 50 and 90).
+ *  - Book: within the known opening line (and not a blunder in the engine's eyes).
+ */
+export function classifyMove(input: ClassifyInput): Classification {
+  const { playedBest, onlyMove, cpLoss, winDrop, book, sacrifice, onlyGood } = input;
+  const moverWinAfter = input.moverWinAfter ?? 50;
+  if (book && cpLoss < 120) return 'book';
   if (onlyMove) return 'forced';
+  if (sacrifice && cpLoss <= 50 && moverWinAfter >= 50) return 'brilliant';
+  if (playedBest && onlyGood && cpLoss <= 30 && moverWinAfter >= 50 && moverWinAfter < 90) return 'great';
   if (playedBest) return 'best';
   if (cpLoss >= 300 || winDrop >= 22) return 'blunder';
   if (cpLoss >= 120 || winDrop >= 12) return 'mistake';
@@ -132,10 +195,38 @@ export function evaluateTerminalFen(fen: string): PositionAnalysis | null {
   return null;
 }
 
+/** Mover's win probability in percent (0..100) for a White-POV evaluation. */
+function moverWinPct(ev: WhiteEval, color: 'w' | 'b'): number {
+  const white = winProbabilityWhite(ev);
+  return color === 'w' ? white : 100 - white;
+}
+
+/**
+ * Sound sacrifice heuristic: after the played move and the opponent's best
+ * reply (or right away if the move mates), the mover is down at least 150 cp
+ * of material compared with before the move.
+ */
+function isSacrifice(move: ReviewedMoveInput, after: PositionAnalysis): boolean {
+  const sign = move.color === 'w' ? 1 : -1;
+  const before = materialBalance(move.fenBefore) * sign;
+  if (after.bestMove) {
+    const replyFen = applyUciToFen(move.fenAfter, after.bestMove);
+    if (!replyFen) return false;
+    return before - materialBalance(replyFen) * sign >= 150;
+  }
+  // Terminal position (usually mate): a mate-in-1 sacrifice leaves no reply.
+  if (after.eval.over && moverWinPct(after.eval, move.color) >= 100) {
+    return before - materialBalance(move.fenAfter) * sign >= 150;
+  }
+  return false;
+}
+
 export function computeReview(moves: ReviewedMoveInput[], positions: PositionAnalysis[]): ReviewSummary {
   if (positions.length !== moves.length + 1) {
     throw new Error('computeReview: expected one more position than moves.');
   }
+  const opening = findOpening(moves.map((move) => move.san));
+  const bookCount = opening?.plies ?? 0;
   const emptyCounts = (): Record<Classification, number> => ({
     brilliant: 0,
     great: 0,
@@ -171,11 +262,22 @@ export function computeReview(moves: ReviewedMoveInput[], positions: PositionAna
     const cpLoss = Math.max(0, cpBefore - cpAfter);
 
     const playedBest = before.bestMove !== null && before.bestMove === move.uci;
+    const inBook = ply < bookCount;
+    const sacrifice = !inBook && cpLoss <= 50 ? isSacrifice(move, after) : false;
+    const alt = before.alt;
+    const onlyGood = (() => {
+      if (!playedBest || !alt || !alt.move || alt.move === before.bestMove) return false;
+      return moverWinPct(before.eval, move.color) - moverWinPct(alt.eval, move.color) >= 8;
+    })();
     const classification = classifyMove({
       playedBest,
       onlyMove: Boolean(move.onlyMove),
       cpLoss,
       winDrop,
+      book: inBook,
+      sacrifice,
+      onlyGood,
+      moverWinAfter,
     });
     const accuracy = moveAccuracy(winDrop);
 
@@ -206,7 +308,80 @@ export function computeReview(moves: ReviewedMoveInput[], positions: PositionAna
     w: accuracyCount.w ? cpLossSum.w / accuracyCount.w : 0,
     b: accuracyCount.b ? cpLossSum.b / accuracyCount.b : 0,
   };
-  return { moves: reviewed, positions, accuracy, avgCpLoss, counts };
+  return { moves: reviewed, positions, accuracy, avgCpLoss, counts, opening };
+}
+
+export type KeyMoment = {
+  ply: number;
+  title: string;
+  detail: string;
+  classification: Classification;
+};
+
+/**
+ * Pick the handful of moves that decided the game: sacrifices, only-moves,
+ * blunders, and big evaluation swings. Adjacent plies are collapsed so one
+ * exchange is not reported twice.
+ */
+export function findKeyMoments(summary: ReviewSummary, max = 3): KeyMoment[] {
+  const candidates: (KeyMoment & { impact: number })[] = [];
+  for (const move of summary.moves) {
+    const beforeWhite = winProbabilityWhite(move.evalBefore);
+    const afterWhite = winProbabilityWhite(move.evalAfter);
+    const moverBefore = move.color === 'w' ? beforeWhite : 100 - beforeWhite;
+    const moverAfter = move.color === 'w' ? afterWhite : 100 - afterWhite;
+    const swing = moverAfter - moverBefore;
+    const side = move.color === 'w' ? 'White' : 'Black';
+    const evals = `${evalLabel(move.evalBefore)} → ${evalLabel(move.evalAfter)}`;
+    let title = '';
+    let detail = '';
+    let impact = 0;
+
+    // Errors outrank brilliancies slightly, so a mixed game shows both the
+    // moves that won it and the moves that threw it.
+    if (move.classification === 'brilliant') {
+      title = 'Brilliant sacrifice';
+      detail = `${side} gives up material and stays on top (${evalLabel(move.evalAfter)}).`;
+      impact = 55 + Math.min(20, Math.max(0, swing));
+    } else if (move.classification === 'great') {
+      title = 'Only move';
+      detail = `${side} finds the one move that keeps the advantage (${evalLabel(move.evalAfter)}).`;
+      impact = 50 + Math.min(20, Math.max(0, swing));
+    } else if (move.classification === 'blunder' || move.classification === 'mistake') {
+      title = move.classification === 'blunder' ? 'Blunder' : 'Mistake';
+      detail =
+        moverBefore >= 65 && moverAfter <= 50
+          ? `${side} lets the win slip (${evals}).`
+          : `${side} slips: ${evals}.`;
+      impact = (move.classification === 'blunder' ? 60 : 40) + move.winDrop;
+    } else if (moverBefore >= 70 && moverAfter <= 50) {
+      title = 'The win slips away';
+      detail = `${side} goes from winning to level (${evals}).`;
+      impact = 50 + move.winDrop;
+    } else if (Math.abs(swing) >= 20) {
+      title = swing > 0 ? 'Decisive blow' : 'Turning point';
+      detail = `${side} swings the evaluation (${evals}).`;
+      impact = 20 + Math.abs(swing);
+    }
+
+    if (impact > 0) {
+      candidates.push({ ply: move.ply, title, detail, classification: move.classification, impact });
+    }
+  }
+
+  candidates.sort((a, b) => b.impact - a.impact);
+  const chosen: KeyMoment[] = [];
+  for (const candidate of candidates) {
+    if (chosen.length >= max) break;
+    if (chosen.some((moment) => Math.abs(moment.ply - candidate.ply) <= 1)) continue;
+    chosen.push({
+      ply: candidate.ply,
+      title: candidate.title,
+      detail: candidate.detail,
+      classification: candidate.classification,
+    });
+  }
+  return chosen.sort((a, b) => a.ply - b.ply);
 }
 
 export function fenTurn(fen: string): 'w' | 'b' {
@@ -222,16 +397,26 @@ export function createEngineAnalyzer(
   return async (fen) => {
     const terminal = evaluateTerminalFen(fen);
     if (terminal) return terminal;
-    const cached = cache.get(fen);
+    // Depth is part of the key so a Quick review never serves a Deep position.
+    const cacheKey = `${depth}|${fen}`;
+    const cached = cache.get(cacheKey);
     if (cached) return cached;
-    const result = await engine.search(fen, { depth, multipv: 1, skill: 20, timeoutMs: 120_000 });
+    const turn = fenTurn(fen);
+    // MultiPV 2 gives the engine's second choice as a yardstick for "Great".
+    const result = await engine.search(fen, { depth, multipv: 2, skill: 20, timeoutMs: 120_000 });
     const top = result.lines[0];
+    const second = result.lines[1];
+    const alt =
+      second && second.score && second.pv[0]
+        ? { move: second.pv[0], eval: scoreToWhiteEval(second.score, turn) }
+        : null;
     const analysis: PositionAnalysis = {
-      eval: scoreToWhiteEval(top?.score ?? null, fenTurn(fen)),
+      eval: scoreToWhiteEval(top?.score ?? null, turn),
       bestMove: result.bestMove,
       pv: top?.pv ?? [],
+      alt,
     };
-    cache.set(fen, analysis);
+    cache.set(cacheKey, analysis);
     return analysis;
   };
 }
