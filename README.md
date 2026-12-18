@@ -76,7 +76,10 @@ npm run deploy              # builds, then uploads dist/ to project "chesstatic"
 
 `npm run deploy` runs `wrangler pages deploy dist --project-name chesstatic --branch main`. The first run creates the
 project; the URL will be `https://chesstatic.pages.dev` (or `https://<hash>.chesstatic.pages.dev`). `public/_headers`
-sets long-lived caching for `/engine/*` and `/assets/*`; `public/_redirects` provides the SPA fallback.
+sets long-lived caching for `/engine/*` and `/assets/*`. No `_redirects` file is needed: the app is a single page
+(tab state, no path routing), and Cloudflare's Pages/Workers presets handle SPA fallback via
+`not_found_handling: "single-page-application"`. Do **not** add `/* /index.html 200` — with the Workers static-assets
+deploy flow it is rejected as an infinite redirect loop.
 
 ### Option B — Git integration (auto-deploy on push)
 
@@ -84,6 +87,10 @@ sets long-lived caching for `/engine/*` and `/assets/*`; `public/_redirects` pro
 2. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git** → pick the repo.
 3. Framework preset **Vite**; build command `npm run build`; output directory `dist`.
 4. Save. Every push to `main` deploys automatically.
+
+Cloudflare's current dashboard flow may instead configure a Workers static-assets project that runs `npx wrangler deploy`
+in its deploy step; that works with this repo too (the config is generated during the build, and the SPA fallback comes
+from the generated `wrangler.json`).
 
 No environment variables, secrets, servers or databases are needed for this phase.
 
