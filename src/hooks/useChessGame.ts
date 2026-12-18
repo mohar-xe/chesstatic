@@ -136,6 +136,21 @@ export function useChessGame(initial?: Partial<GameConfig>) {
 
   const getPgn = useCallback(() => chessRef.current.pgn(), []);
 
+  const loadPgn = useCallback((pgn: string): boolean => {
+    const next = new Chess();
+    try {
+      next.loadPgn(pgn);
+    } catch {
+      return false;
+    }
+    if (next.history().length === 0) return false;
+    generationRef.current += 1;
+    chessRef.current = next;
+    setThinking(false);
+    setSnapshot(snapshotOf(next));
+    return true;
+  }, []);
+
   // Bot reply: runs whenever it is the engine's turn in a live game.
   useEffect(() => {
     if (!config.botEnabled) return;
@@ -188,5 +203,6 @@ export function useChessGame(initial?: Partial<GameConfig>) {
     resign,
     flip,
     getPgn,
+    loadPgn,
   };
 }

@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlayPanel } from './components/PlayPanel';
 import { ReviewPanel, type ReviewJob } from './components/ReviewPanel';
+import { AccountDialog } from './components/AccountDialog';
 import { Snackbar } from './components/Snackbar';
 import { PieceDefs } from './components/pieces';
 import { useEngineStatus, type EngineStatus } from './engine/client';
+import { authClient, initialsOf, type AppUser } from './lib/authClient';
 import { snack } from './lib/toast';
 import type { GameImport } from './chess/game';
 
@@ -26,8 +28,15 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('play');
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [reviewJob, setReviewJob] = useState<ReviewJob | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const engineStatus = useEngineStatus();
   const jobIdRef = useRef(0);
+  const { data: session, refetch } = authClient.useSession();
+  const user = (session?.user as AppUser | undefined) ?? null;
+
+  const handleAuthChanged = useCallback(async () => {
+    await refetch();
+  }, [refetch]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -150,26 +159,33 @@ export default function App() {
         <button
           type="button"
           className="avatar ripple"
-          onClick={() => snack('Local-first — no account needed')}
-          aria-label="Account"
-          title="Local-first — no account needed"
+          onClick={() => setAccountOpen(true)}
+          aria-label={user ? `Account: ${user.name}` : 'Sign in'}
+          title={user ? user.name : 'Sign in to sync reviews and save games'}
         >
-          M
+          {user ? (
+            initialsOf(user.name)
+          ) : (
+            <span className="msr" aria-hidden="true">
+              person
+            </span>
+          )}
         </button>
       </header>
 
       <main className="app-main">
         {/* Both panels stay mounted so a game in progress survives tab switches. */}
         <div className="tab-panel" hidden={tab !== 'play'}>
-          <PlayPanel onReview={handleReview} />
+          <PlayPanel user={user} onRequireAuth={() => setAccountOpen(true)} onReview={handleReview} />
         </div>
         <div className="tab-panel" hidden={tab !== 'review'}>
-          <ReviewPanel job={reviewJob} />
+          <ReviewPanel job={reviewJob} user={user} />
         </div>
       </main>
 
       <footer className="app-footer">
-        Stockfish 17.1 Lite runs locally in your browser · engine is GPLv3 · no accounts, no server-side analysis costs.
+        Stockfish 17.1 Lite runs locally in your browser · engine is GPLv3 · optional accounts sync reviews and saved
+        games — no server-side analysis costs.
       </footer>
 
       <nav className="bottomnav" aria-label="Mode">
@@ -200,6 +216,13 @@ export default function App() {
           Review
         </button>
       </nav>
+
+      <AccountDialog
+        open={accountOpen}
+        user={user}
+        onClose={() => setAccountOpen(false)}
+        onAuthChanged={handleAuthChanged}
+      />
 
       <Snackbar />
     </div>

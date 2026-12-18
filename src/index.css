@@ -394,8 +394,11 @@ select:focus-visible {
   display: grid;
   place-items: center;
   font-weight: 700;
-  font-size: 14px;
+  font-size: 13px;
   flex: none;
+}
+.avatar .msr {
+  font-size: 18px;
 }
 
 /* ============================================================
@@ -576,6 +579,12 @@ select:focus-visible {
 }
 .btn-text:hover {
   background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.btn-text.danger-text {
+  color: var(--error);
+}
+.btn-text.danger-text:hover {
+  background: color-mix(in srgb, var(--error) 10%, transparent);
 }
 .btn-block {
   width: 100%;
@@ -1890,6 +1899,88 @@ i.seg.forced {
   color: var(--error);
   margin-bottom: 12px;
 }
+.dialog-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.dialog-head h2 {
+  margin-bottom: 6px;
+}
+.account-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 16px;
+  padding: 14px;
+  border-radius: 20px;
+  background: var(--surface-c);
+}
+.account-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  font-weight: 700;
+  font-size: 20px;
+}
+.account-ident {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.account-ident b {
+  font-size: 16px;
+}
+.account-ident small {
+  font-size: 12px;
+  color: var(--on-variant);
+  overflow-wrap: anywhere;
+}
+.account-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.account-stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 12px;
+  border-radius: 16px;
+  background: var(--surface-c);
+  border: 1px solid var(--outline-var);
+}
+.account-stat .msr {
+  color: var(--primary);
+  font-size: 20px;
+}
+.account-stat b {
+  font-size: 20px;
+}
+.account-stat small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--on-variant);
+}
+.account-form {
+  margin-top: 4px;
+}
+.auth-mode {
+  margin-bottom: 18px;
+}
+.dialog .account-form .auth-hint {
+  margin: -14px 0 14px;
+  color: var(--on-variant);
+}
 .field {
   position: relative;
   margin-bottom: 20px;
@@ -1909,11 +2000,37 @@ i.seg.forced {
   line-height: 1.6;
   transition: border-color 0.2s;
 }
+.field input {
+  display: block;
+  width: 100%;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: var(--r-md);
+  background: transparent;
+  border: 1.5px solid var(--outline);
+  color: var(--on-surface);
+  font-size: 14px;
+  transition: border-color 0.2s;
+}
+.field input:focus,
 .field textarea:focus {
   outline: none;
   border-color: var(--primary);
   border-width: 2px;
   padding: 14.5px 15.5px;
+}
+.field input:focus {
+  padding: 0 15.5px;
+}
+.field textarea.bio-input {
+  min-height: 88px;
+  font-family: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.field input:focus ~ label,
+.field textarea:focus ~ label {
+  color: var(--primary);
 }
 .field label {
   position: absolute;
@@ -1931,6 +2048,9 @@ i.seg.forced {
 }
 .field ::placeholder {
   color: color-mix(in srgb, var(--on-variant) 65%, transparent);
+}
+.field textarea.bio-input::placeholder {
+  color: color-mix(in srgb, var(--on-variant) 70%, transparent);
 }
 .dialog-actions {
   display: flex;

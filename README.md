@@ -6,11 +6,11 @@ Play chess against a bot or a friend, then get an **unlimited, free game review*
 classifications, eval graph and best-move arrows. Everything the big sites charge for is computed **in the visitor's
 browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing runs on free, no-credit-card hosting.
 
-> **Current: Phase 1 — Play + Game Review + review extras, Material 3 redesign.** Play tab (vs bot / two players,
-> full rules, promotion picker, undo, resign, PGN export) + Game Review tab (PGN import or one-click review) with
-> opening recognition, book moves, brilliant/great heuristics, key moments and locally saved review history. The UI is
-> redesigned with a Material 3 "chess green" design system, dark/light themes, a custom SVG piece set and a mobile
-> bottom navigation bar. Accounts, multiplayer, puzzles and lessons are planned next — see [Roadmap](#roadmap).
+> **Current: Phase 2 — Accounts, profiles + cloud-synced reviews and saved games.** Email/password accounts via
+> Better Auth on a Cloudflare Worker + D1. Signed-in users get a profile (display name + bio), synced Game Review
+> history (existing local guest history is migrated on first sign-in) and saved Play games they can reload or delete.
+> The UI is a Material 3 "chess green" design system, dark/light themes, a custom SVG piece set and a mobile bottom
+> navigation bar. Realtime multiplayer, puzzles and lessons are planned next — see [Roadmap](#roadmap).
 
 ## Features
 
@@ -36,9 +36,18 @@ browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing
 - Eval graph (White win probability) — click or drag anywhere to jump; ← → / Home / End navigate, Space toggles
   autoplay, F flips the board
 - Eval bar, board arrows for the best move and the played move, engine line in SAN, per-move accuracy & cp loss
-- **Recent reviews** saved in the browser (PGN, depth, accuracy, opening) — re-open one in under a second
+- **Recent reviews** saved in the browser for guests, or synced to your account when signed in (PGN, depth,
+  accuracy, opening) — re-open one in under a second; local guest history migrates automatically on first sign-in
 - Position results cached by `depth|fen` and persisted, so re-analysing a known game is near-instant
 - PGN import lives in a Material dialog with inline validation; transient feedback uses a snackbar
+
+**Accounts + profiles + saved games**
+- Email/password sign-up and sign-in (Better Auth sessions in HttpOnly cookies), profile dialog with display name,
+  bio and combined stats, sign-out
+- **Save games from Play** to your account — reload them on the board later or delete them; saved games sync across
+  devices
+- **Review history sync** — the signed-in list lives in D1; guests keep using `localStorage` with no account needed
+- Account UI is an accessible Material dialog from the topbar avatar; CORS/session CSRF handled by Better Auth
 
 **Design / UI**
 - Material 3 design system seeded from chess green: tonal surfaces, pill controls, tonal state layers and ripples
@@ -63,33 +72,45 @@ How the extra labels are decided (all heuristics, documented in `classifyMove` i
 ## Architecture
 
 ```
-Browser (static SPA — Cloudflare Workers static assets / Pages)
- ├─ chess.js                     rules, PGN/FEN, legal moves
- ├─ react-chessboard             board UI
- └─ Stockfish 17.1 Lite (WASM)   Web Worker, ~7 MB, lazy-loaded & cached
+Cloudflare Worker (single deployment; serves the SPA + API)
+ ├─ /assets + /engine/*   static assets (built by Vite)
+ ├─ /api/auth/*           Better Auth (email + password, sessions)
+ ├─ /api/profile          profile + review/saved-game counts
+ ├─ /api/reviews          cloud-synced Game Review history
+ ├─ /api/games            saved Play games
+ └─ D1 (SQLite)           auth tables + saved_games
         │
-   (Phase 2+) Worker API + D1 + Durable Objects for accounts, games, realtime multiplayer
+   Browser (static SPA)
+    ├─ chess.js                     rules, PGN/FEN, legal moves
+    ├─ react-chessboard             board UI
+    └─ Stockfish 17.1 Lite (WASM)   Web Worker, ~7 MB, lazy-loaded & cached
+        │
+   (Phase 3+) Durable Objects for realtime multiplayer rooms + clocks
 ```
 
 - **Why it's free:** the only expensive part of a chess site is engine analysis. Here the engine runs in a Web Worker
-  on the user's device. The "server" is just static files.
+  on the user's device. The backend is a single Worker + D1 free tier, with no server-side analysis.
 - **Engine:** [stockfish.js](https://github.com/nmrugg/stockfish.js) v17.1 `lite-single` build, vendored unmodified in
   `public/engine/` (GPLv3 — source is this repo + upstream). The single-threaded build needs no special COOP/COEP
   headers, so it works on any static host including mobile browsers.
 - **Code map:**
+  - `worker/index.ts` — Hono Worker: Better Auth mount, profile, reviews and saved-games APIs
+  - `worker/auth.ts` — Better Auth config (D1 adapter, email/password, `bio` additional field, local dev secret)
+  - `migrations/0001_initial.sql` — D1 schema for Better Auth tables + `saved_games`
   - `src/engine/` — UCI protocol parser, serialized `UciEngine` client (transport-agnostic), Web Worker singleton
   - `src/chess/review.ts` — pure review maths: score → White eval, win probability, accuracy, move classification
     (book/brilliant/great heuristics, sacrifice + MultiPV-2 detection), `findKeyMoments`, cached analyzer (keyed by
     `depth|fen`), `runReview` pipeline
   - `src/chess/openings.ts` — 135-line opening book: opening names, book-play cutoff, SAN normalisation
   - `src/chess/game.ts` — move records, PGN import/describe/export, SAN helpers, sample game
-  - `src/lib/reviewHistory.ts`, `src/lib/analysisCache.ts` — localStorage persistence for recent reviews and position
+  - `src/lib/reviewHistory.ts`, `src/lib/analysisCache.ts` — localStorage persistence for guest reviews and position
     results (no account, survives reloads)
-  - `src/hooks/useChessGame.ts` — game state machine + bot turn effect
+  - `src/lib/authClient.ts`, `src/lib/cloud.ts` — Better Auth React client + typed API wrapper for `/api/*`
+  - `src/hooks/useChessGame.ts` — game state machine + bot turn effect (incl. PGN load for saved games)
   - `src/components/` — `BoardArea`, `EvalBar`, `EvalGraph`, `MoveList`, `PlayPanel`, `ReviewPanel`,
-    `ClassificationBadge`, `CheckmateFinale` (spotlight, topple, rings, confetti, result banner), `SquareBadge`
-    (on-board move coin), `pieces.tsx` (custom SVG symbols + `<PieceDefs>`/`MiniPiece`), `pieceSet.tsx` (piece
-    renderer factory, optional toppled king), `Snackbar`
+    `AccountDialog`, `ClassificationBadge`, `CheckmateFinale` (spotlight, topple, rings, confetti, result banner),
+    `SquareBadge` (on-board move coin), `pieces.tsx` (custom SVG symbols + `<PieceDefs>`/`MiniPiece`),
+    `pieceSet.tsx` (piece renderer factory, optional toppled king), `Snackbar`
   - `src/lib/toast.ts` — tiny pub/sub for snackbar messages
   - `src/index.css` — Material 3 tokens (dark/light), layout, board palette, classification colours, responsive rules
   - `index.html` — fonts, meta/theme-color, pre-paint theme bootstrap script
@@ -99,50 +120,42 @@ Browser (static SPA — Cloudflare Workers static assets / Pages)
 
 ```bash
 npm install
-npm run dev        # http://localhost:5173
-npm run build      # type-check + production build into dist/
-npm run smoke      # Node smoke test: heuristics, opening book legality, engine boot, full sample-game review
-npm run lint       # oxlint
+npm run db:migrate:local   # create the local D1 tables (.wrangler/state)
+npm run dev:worker         # API + static assets on http://localhost:8787
+npm run dev                # Vite SPA on http://localhost:5173 (proxies /api → 8787)
+npm run build              # type-check app + worker + production build into dist/
+npm run smoke              # Node smoke test: heuristics, opening book legality, engine boot, full sample-game review
+npm run lint               # oxlint
 ```
 
 Requirements: Node 20+ (built with Node 26, npm 12). The engine files live in `public/engine/` and are served as-is.
+Start both `dev:worker` and `dev` while developing so the SPA can call `/api/auth/*`, `/api/reviews`, `/api/games`.
+Locally, Better Auth uses a built-in development secret when the request origin is `localhost`/`127.0.0.1`.
 
-## Deploy for free (no credit card)
+## Deploy to Cloudflare (free plan, no credit card)
 
-Target: **Cloudflare Pages** free plan — static hosting with unlimited requests/bandwidth, no sleeping, no card.
-
-### Option A — direct upload with Wrangler
+The app is a single Cloudflare Worker with static assets + a D1 database.
 
 ```bash
-npx wrangler login          # opens a browser; create a free Cloudflare account if needed (no card)
-npm run deploy              # builds, then uploads dist/ to project "chesstatic"
+npx wrangler login
+npx wrangler d1 create chesstatic-db
+# copy the printed database_id into wrangler.jsonc (replaces the all-zero placeholder)
+npm run db:migrate:remote
+npx wrangler secret put BETTER_AUTH_SECRET   # e.g. output of: openssl rand -base64 32
+npm run deploy                               # builds dist/ and runs wrangler deploy
 ```
 
-`npm run deploy` runs `wrangler pages deploy dist --project-name chesstatic --branch main`. The first run creates the
-project; the URL will be `https://chesstatic.pages.dev` (or `https://<hash>.chesstatic.pages.dev`). `public/_headers`
-sets long-lived caching for `/engine/*` and `/assets/*`. No `_redirects` file is needed: the app is a single page
-(tab state, no path routing), and Cloudflare's Pages/Workers presets handle SPA fallback via
-`not_found_handling: "single-page-application"`. Do **not** add `/* /index.html 200` — with the Workers static-assets
-deploy flow it is rejected as an infinite redirect loop.
+- `wrangler.jsonc` sets `assets.directory = "./dist"`, SPA fallback, and `run_worker_first: ["/api/*"]` so API routes
+  hit the Worker while static files are served directly.
+- `BETTER_AUTH_URL` is optional — it is derived from the incoming request origin; set it as a Worker var/secret only
+  if you use a fixed custom domain.
+- `public/_headers` sets long-lived caching for `/engine/*` and `/assets/*`. Do **not** add a `/* /index.html 200`
+  redirect rule; Workers static assets handles SPA fallback via `not_found_handling`.
+- Cloudflare's Git integration works too: use `npm run build` as the build command and `wrangler deploy` as the
+  deploy command, with the D1 binding configured in the project settings.
 
-### Option B — Git integration (auto-deploy on push)
-
-1. Push this repo to GitHub as `chesstatic`.
-2. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git** → pick the repo.
-3. Framework preset **Vite**; build command `npm run build`; output directory `dist`.
-4. Save. Every push to `main` deploys automatically.
-
-Cloudflare's current dashboard flow may instead configure a Workers static-assets project that runs `npx wrangler deploy`
-in its deploy step; that works with this repo too (the config is generated during the build, and the SPA fallback comes
-from the generated `wrangler.json`).
-
-No environment variables, secrets, servers or databases are needed for this phase.
-
-### Any other free static host also works
-
-Netlify, GitHub Pages, Vercel Hobby, Surge — the build output in `dist/` is fully static. GitHub Pages needs the Vite
-`base` adjusted to `/chesstatic/` if you use a project site (`vite.config.ts`), so Cloudflare Pages (root domain) is the
-zero-config choice.
+Static-only hosting (Pages/Netlify/Vercel) still works for the guest experience, but accounts and cloud saves need
+the Worker API. Netlify/GitHub Pages would need the Vite `base` adjusted if hosted under a sub-path.
 
 ## Roadmap
 
@@ -151,8 +164,8 @@ zero-config choice.
 | **P0** | Static SPA, play vs bot / 2P, Game Review with Stockfish WASM, Cloudflare deploy config | ✅ live |
 | **P1** | Brilliant/great/book heuristics (MultiPV 2), 135-line opening book + opening names, key moments, review history + persisted position cache | ✅ live |
 | **UI** | Material 3 redesign: chess-green tokens, dark/light themes, custom SVG pieces, mobile bottom nav, PGN dialog | ✅ live |
-| **P2** | Accounts + profiles + saved games (Cloudflare Worker + D1 + Better Auth) | next |
-| **P3** | Realtime multiplayer: Durable Object game rooms, authoritative clocks, matchmaking, Glicko-2, chat | planned |
+| **P2** | Accounts + profiles + saved games (Cloudflare Worker + D1 + Better Auth) | ✅ built — deploy to go live |
+| **P3** | Realtime multiplayer: Durable Object game rooms, authoritative clocks, matchmaking, Glicko-2, chat | next |
 | **P4** | Puzzles: Lichess CC0 puzzle DB, Puzzle Rush, puzzle rating | planned |
 | **P5** | Lessons (MDX), insights/stats, friends & clubs, PWA polish | planned |
 | **Later** | "Premium" entitlement flag for gated features (no payments needed) | planned |

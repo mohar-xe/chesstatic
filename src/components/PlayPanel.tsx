@@ -2,9 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { BoardArea } from './BoardArea';
 import { MoveList } from './MoveList';
 import { MiniPiece } from './pieces';
+import { formatRelativeDate } from './classification';
 import { useChessGame, type PlayerColor } from '../hooks/useChessGame';
 import { importPlayedMoves, type GameImport } from '../chess/game';
 import { useEngineStatus } from '../engine/client';
+import type { AppUser } from '../lib/authClient';
+import { deleteCloudGame, fetchSavedGames, saveCloudGame, type SavedGame } from '../lib/cloud';
 import { snack } from '../lib/toast';
 
 const BOT_LEVELS = [
@@ -18,6 +21,8 @@ const BOT_LEVELS = [
 ];
 
 type Props = {
+  user: AppUser | null;
+  onRequireAuth: () => void;
   onReview: (run: GameImport, label: string) => void;
 };
 
@@ -49,20 +54,41 @@ function PlayerStrip({ side, name, tag, tagClass, sub, status, active }: StripPr
   );
 }
 
-export function PlayPanel({ onReview }: Props) {
+export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
   const game = useChessGame();
   const engineStatus = useEngineStatus();
   const [botEnabled, setBotEnabled] = useState(true);
   const [colorPref, setColorPref] = useState<'w' | 'b' | 'random'>('w');
   const [skill, setSkill] = useState(3);
   const [copied, setCopied] = useState(false);
+  const [savedGames, setSavedGames] = useState<SavedGame[]>([]);
+  const [savingGame, setSavingGame] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const userId = user?.id ?? null;
 
   useEffect(() => {
     return () => {
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (!userId) {
+      setSavedGames([]);
+      return;
+    }
+    let cancelled = false;
+    void fetchSavedGames()
+      .then((games) => {
+        if (!cancelled) setSavedGames(games);
+      })
+      .catch(() => {
+        if (!cancelled) setSavedGames([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const { snapshot, config, thinking, orientation } = game;
   const gameOver = snapshot.status !== 'playing';
@@ -98,6 +124,56 @@ export function PlayPanel({ onReview }: Props) {
     } catch {
       // Clipboard can be unavailable on insecure origins; ignore quietly.
       snack('Clipboard unavailable in this browser');
+    }
+  };
+
+  const handleSaveGame = async () => {
+    if (!user) {
+      onRequireAuth();
+      snack('Sign in to save games to your account');
+      return;
+    }
+    if (snapshot.moves.length === 0 || savingGame) return;
+    setSavingGame(true);
+    try {
+      const level = BOT_LEVELS.find((entry) => entry.skill === config.botSkill)?.label ?? 'Bot';
+      const saved = await saveCloudGame({
+        pgn: game.getPgn(),
+        label: config.botEnabled ? `Game vs Stockfish (${level})` : 'Two-player game',
+        date: Date.now(),
+        plies: snapshot.moves.length,
+        opening: null,
+        result: snapshot.result,
+      });
+      setSavedGames((current) => [
+        saved,
+        ...current.filter((entry) => entry.pgn.trim() !== saved.pgn.trim()),
+      ]);
+      snack('Game saved to your account');
+    } catch (err) {
+      snack(err instanceof Error ? `Could not save game: ${err.message}` : 'Could not save game');
+    } finally {
+      setSavingGame(false);
+    }
+  };
+
+  const handleLoadGame = (entry: SavedGame) => {
+    if (game.loadPgn(entry.pgn)) {
+      snack(`Loaded “${entry.label}”`);
+      window.scrollTo({ top: 0 });
+    } else {
+      snack('Could not load that PGN');
+    }
+  };
+
+  const handleDeleteGame = async (id: string) => {
+    const previous = savedGames;
+    setSavedGames((current) => current.filter((entry) => entry.id !== id));
+    try {
+      await deleteCloudGame(id);
+    } catch (err) {
+      setSavedGames(previous);
+      snack(err instanceof Error ? `Could not delete game: ${err.message}` : 'Could not delete game');
     }
   };
 
@@ -245,6 +321,18 @@ export function PlayPanel({ onReview }: Props) {
           <div className="card-head">
             <span className="card-title">Moves</span>
             <div className="spacer" />
+            <button
+              type="button"
+              className="icon-btn ripple compact"
+              onClick={() => void handleSaveGame()}
+              disabled={snapshot.moves.length === 0 || savingGame}
+              aria-label={user ? 'Save game' : 'Sign in to save game'}
+              title={user ? 'Save game to your account' : 'Sign in to save games'}
+            >
+              <span className="msr" aria-hidden="true">
+                {savingGame ? 'sync' : user ? 'bookmark_add' : 'lock'}
+              </span>
+            </button>
             <span className="mini-chip">
               <span className="msr" aria-hidden="true">
                 list
@@ -307,6 +395,53 @@ export function PlayPanel({ onReview }: Props) {
             Analyze this game
           </button>
         </div>
+
+        {user && (
+          <div className="card saved-games-card">
+            <div className="card-head">
+              <span className="card-title">Saved games</span>
+              <div className="spacer" />
+              <span className="mini-chip" title="Synced to your account">
+                <span className="msr" aria-hidden="true">
+                  cloud_done
+                </span>
+                {savedGames.length}
+              </span>
+            </div>
+            {savedGames.length === 0 ? (
+              <p className="muted small">
+                No saved games yet. Play a few moves and press the bookmark button to keep a game in your account.
+              </p>
+            ) : (
+              <ul className="history-list">
+                {savedGames.map((entry) => (
+                  <li className="history-item" key={entry.id}>
+                    <button
+                      type="button"
+                      className="history-main ripple"
+                      onClick={() => handleLoadGame(entry)}
+                      title="Load game on the board"
+                    >
+                      <span className="history-label">{entry.label}</span>
+                      <span className="history-meta">
+                        {entry.result ? `${entry.result} · ` : ''}
+                        {entry.plies} plies · {formatRelativeDate(entry.date)}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      className="history-remove ripple"
+                      aria-label={`Delete ${entry.label}`}
+                      onClick={() => void handleDeleteGame(entry.id)}
+                    >
+                      ×
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
       </aside>
     </div>
   );

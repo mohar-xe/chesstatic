@@ -34,6 +34,8 @@ import {
   removeReviewHistory,
   type ReviewHistoryEntry,
 } from '../lib/reviewHistory';
+import type { AppUser } from '../lib/authClient';
+import { clearCloudReviews, deleteCloudReview, fetchCloudReviews, saveCloudReview } from '../lib/cloud';
 import { loadAnalysisCache, saveAnalysisCache } from '../lib/analysisCache';
 import { getEngine } from '../engine/client';
 import { snack } from '../lib/toast';
@@ -46,6 +48,7 @@ export type ReviewJob = {
 
 type Props = {
   job: ReviewJob | null;
+  user: AppUser | null;
 };
 
 type Phase = 'idle' | 'analyzing' | 'done';
@@ -110,7 +113,7 @@ function ReviewStrip({
   );
 }
 
-export function ReviewPanel({ job }: Props) {
+export function ReviewPanel({ job, user }: Props) {
   const [pgnText, setPgnText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [depth, setDepth] = useState(13);
@@ -129,6 +132,7 @@ export function ReviewPanel({ job }: Props) {
   const runIdRef = useRef(0);
   const cancelRef = useRef(false);
   const depthRef = useRef(depth);
+  const userRef = useRef<AppUser | null>(user);
   // Lazy-initialised once from localStorage so past reviews re-open instantly.
   const [cache] = useState<Map<string, PositionAnalysis>>(loadAnalysisCache);
   const [runningDepth, setRunningDepth] = useState(depth);
@@ -136,6 +140,51 @@ export function ReviewPanel({ job }: Props) {
   useEffect(() => {
     depthRef.current = depth;
   }, [depth]);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  // Signed-out users keep local history; on sign-in we migrate local entries
+  // to the account once, then use the cloud list as the source of truth.
+  const userId = user?.id ?? null;
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId) {
+      setHistory(loadReviewHistory());
+      return;
+    }
+
+    void (async () => {
+      try {
+        const local = loadReviewHistory();
+        if (local.length > 0) {
+          for (const entry of local) {
+            await saveCloudReview({
+              pgn: entry.pgn,
+              label: entry.label,
+              depth: entry.depth,
+              date: entry.date,
+              plies: entry.plies,
+              accuracy: entry.accuracy,
+              opening: entry.opening,
+            });
+          }
+          clearReviewHistory();
+        }
+        const remote = await fetchCloudReviews();
+        if (!cancelled) setHistory(remote);
+      } catch (err) {
+        if (!cancelled) {
+          snack(err instanceof Error ? `Could not sync reviews: ${err.message}` : 'Could not sync reviews');
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   const startAnalysis = useCallback(
     async (nextRun: GameImport, nextLabel: string, options: StartOptions = {}) => {
@@ -179,19 +228,34 @@ export function ReviewPanel({ job }: Props) {
         setPartialEvals(result.positions.map((position) => position.eval));
         setPhase('done');
         // Persist positions so re-opening this game later is instant, and
-        // remember the review locally (no account): latest first, same PGN replaces.
+        // remember the review locally (guest) or in the signed-in account.
         saveAnalysisCache(cache);
-        setHistory(
-          addReviewHistory({
-            pgn: pgnForHistory,
-            label: nextLabel,
-            depth: depthForRun,
-            date: Date.now(),
-            plies: result.moves.length,
-            accuracy: result.accuracy,
-            opening: result.opening?.name ?? null,
-          }),
-        );
+        const historyInput = {
+          pgn: pgnForHistory,
+          label: nextLabel,
+          depth: depthForRun,
+          date: Date.now(),
+          plies: result.moves.length,
+          accuracy: result.accuracy,
+          opening: result.opening?.name ?? null,
+        };
+        if (userRef.current) {
+          setHistory((current) => [
+            { ...historyInput, id: `pending-${Date.now()}` },
+            ...current.filter((entry) => entry.pgn.trim() !== historyInput.pgn.trim()),
+          ]);
+          try {
+            await saveCloudReview(historyInput);
+            const remote = await fetchCloudReviews();
+            if (runIdRef.current === runId && userRef.current) setHistory(remote);
+          } catch (err) {
+            if (runIdRef.current === runId && userRef.current) {
+              snack(err instanceof Error ? `Could not sync review: ${err.message}` : 'Could not sync review');
+            }
+          }
+        } else {
+          setHistory(addReviewHistory(historyInput));
+        }
       } catch (err) {
         if (runIdRef.current !== runId) return;
         setError(err instanceof Error ? err.message : String(err));
@@ -246,6 +310,36 @@ export function ReviewPanel({ job }: Props) {
       void startAnalysis(importPgn(entry.pgn), entry.label, { pgn: entry.pgn, depth: entry.depth });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const removeHistoryEntry = async (id: string) => {
+    if (!userRef.current) {
+      setHistory(removeReviewHistory(id));
+      return;
+    }
+    const previous = history;
+    setHistory((current) => current.filter((entry) => entry.id !== id));
+    try {
+      await deleteCloudReview(id);
+    } catch (err) {
+      setHistory(previous);
+      snack(err instanceof Error ? `Could not remove review: ${err.message}` : 'Could not remove review');
+    }
+  };
+
+  const clearHistory = async () => {
+    if (!userRef.current) {
+      setHistory(clearReviewHistory());
+      return;
+    }
+    const previous = history;
+    setHistory([]);
+    try {
+      await clearCloudReviews();
+    } catch (err) {
+      setHistory(previous);
+      snack(err instanceof Error ? `Could not clear reviews: ${err.message}` : 'Could not clear reviews');
     }
   };
 
@@ -916,11 +1010,15 @@ export function ReviewPanel({ job }: Props) {
                 <div className="card-head">
                   <span className="card-title">Recent reviews</span>
                   <div className="spacer" />
-                  <button
-                    type="button"
-                    className="btn-text ripple"
-                    onClick={() => setHistory(clearReviewHistory())}
-                  >
+                  {user && (
+                    <span className="mini-chip" title="Synced to your account">
+                      <span className="msr" aria-hidden="true">
+                        cloud_done
+                      </span>
+                      synced
+                    </span>
+                  )}
+                  <button type="button" className="btn-text ripple" onClick={() => void clearHistory()}>
                     Clear
                   </button>
                 </div>
@@ -943,14 +1041,18 @@ export function ReviewPanel({ job }: Props) {
                         type="button"
                         className="history-remove ripple"
                         aria-label={`Remove ${entry.label}`}
-                        onClick={() => setHistory(removeReviewHistory(entry.id))}
+                        onClick={() => void removeHistoryEntry(entry.id)}
                       >
                         ×
                       </button>
                     </li>
                   ))}
                 </ul>
-                <p className="hint">Saved in this browser only — no account needed.</p>
+                <p className="hint">
+                  {user
+                    ? 'Synced to your account — available on any device you sign in from.'
+                    : 'Saved in this browser only — sign in to sync across devices.'}
+                </p>
               </div>
             )}
           </>

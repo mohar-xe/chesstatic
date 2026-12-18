@@ -5,19 +5,25 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:worker": "wrangler dev --port 8787",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "lint": "oxlint",
     "smoke": "tsx scripts/smoke.ts",
-    "deploy": "npm run build && npx wrangler pages deploy dist --project-name chesstatic --branch main"
+    "db:migrate:local": "wrangler d1 migrations apply chesstatic-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply chesstatic-db --remote",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "better-auth": "^1.7.30",
     "chess.js": "^1.4.0",
+    "hono": "^5.0.3",
     "react": "^19.3.1",
     "react-chessboard": "^5.12.4",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261217.1",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
@@ -25,6 +31,7 @@
     "oxlint": "^1.97.0",
     "tsx": "^4.23.16",
     "typescript": "~7.0.2",
-    "vite": "^8.4.3"
+    "vite": "^8.4.3",
+    "wrangler": "^4.176.0"
   }
 }
