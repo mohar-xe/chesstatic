@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, type CSSProperties } from 'react';
 import type { Classification } from '../chess/review';
-import { CLASSIFICATION_META } from './classification';
+import { ClassificationGlyph } from './ClassificationGlyph';
 
 export type MoveListItem = {
   san: string;
@@ -54,7 +54,6 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
     if (!entry) return <span className="move-cell" />;
     const isSelected = selected === entry.ply;
     const classification = entry.item.classification;
-    const meta = classification ? CLASSIFICATION_META[classification] : null;
     const content = <span className="san">{entry.item.san}</span>;
     const cell = onSelect ? (
       <button
@@ -71,7 +70,7 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
       </span>
     );
 
-    if (!classification || !meta) return cell;
+    if (!classification) return cell;
 
     return (
       <span
@@ -84,7 +83,7 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
           style={{ '--bi': entry.ply } as CSSProperties}
           aria-hidden="true"
         >
-          {meta.symbol}
+          <ClassificationGlyph classification={classification} />
         </span>
       </span>
     );

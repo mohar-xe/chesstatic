@@ -1,5 +1,6 @@
 import type { Classification } from '../chess/review';
 import { CLASSIFICATION_META } from './classification';
+import { ClassificationGlyph } from './ClassificationGlyph';
 
 type Props = {
   classification: Classification;
@@ -14,7 +15,9 @@ export function ClassificationBadge({ classification, size = 'sm', withLabel = f
       className={`bdg ${classification}${size === 'md' ? ' bdg-md' : ''}`}
       title={`${meta.label} — ${meta.description}`}
     >
-      <span className="bdg-sym">{meta.symbol}</span>
+      <span className="bdg-sym">
+        <ClassificationGlyph classification={classification} />
+      </span>
       {withLabel && <span className="bdg-label">{meta.label}</span>}
     </span>
   );

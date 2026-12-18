@@ -872,31 +872,35 @@ kbd {
   place-items: center;
   background: var(--surface-low);
 }
-/* On-board move coin (review): size vars set by SquareBadge's ResizeObserver */
+/* On-board move coin (review): sized and positioned by SquareBadge */
 .sq-badge {
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: 5;
   pointer-events: none;
-  width: var(--bw, 44px);
-  height: var(--bw, 44px);
-  transform: translate(-50%, -50%);
+  align-items: center;
+  justify-content: center;
   border-radius: 50%;
-  display: grid;
-  place-items: center;
   background: var(--sb, var(--c-forced));
   color: var(--badge-ink);
   border: 2px solid var(--surface-low);
-  font-family: "Roboto Mono", monospace;
-  font-size: var(--bf, 15px);
-  font-weight: 700;
-  line-height: 1;
+  padding: 0;
+  line-height: 0;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  will-change: transform;
   transition:
-    left 0.45s var(--ease-spring),
-    top 0.45s var(--ease-spring),
+    transform 0.28s var(--ease-std),
     background-color 0.35s var(--ease-std),
     border-color 0.35s var(--ease-std),
     color 0.35s var(--ease-std);
+}
+.sq-badge-inner {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 .sq-badge.brilliant {
   --sb: var(--c-brilliant);
@@ -928,15 +932,17 @@ kbd {
 .sq-badge.forced {
   --sb: var(--c-forced);
 }
-.sq-badge.land {
-  animation: badgeLand 0.5s var(--ease-spring) backwards;
+.sq-badge.land .sq-badge-inner {
+  animation: badgeLand 0.24s var(--ease-std) both;
 }
 @keyframes badgeLand {
   from {
-    transform: translate(-50%, -50%) scale(0.4);
+    transform: scale(0.84);
+    opacity: 0.5;
   }
   to {
-    transform: translate(-50%, -50%) scale(1);
+    transform: scale(1);
+    opacity: 1;
   }
 }
 .board-piece {
@@ -957,25 +963,25 @@ kbd {
 }
 .board-piece.toppled {
   transform-origin: 50% 85%;
-  animation: topple 0.9s var(--ease-spring) 0.22s both;
+  animation: toppleRight 0.9s var(--ease-std) 0.22s both;
 }
-.board-frame.flipped .board-piece.toppled {
-  animation-name: toppleFlip;
+.board-piece.toppled.topple-left {
+  animation-name: toppleLeft;
 }
-@keyframes topple {
+@keyframes toppleRight {
   from {
-    transform: rotate(0deg) translate(0, 0);
+    transform: rotate(0deg);
   }
   to {
-    transform: rotate(96deg) translate(4%, 6%);
+    transform: rotate(88deg);
   }
 }
-@keyframes toppleFlip {
+@keyframes toppleLeft {
   from {
-    transform: rotate(0deg) translate(0, 0);
+    transform: rotate(0deg);
   }
   to {
-    transform: rotate(276deg) translate(-4%, 6%);
+    transform: rotate(-88deg);
   }
 }
 
@@ -1278,6 +1284,16 @@ kbd {
 }
 
 /* Classification badges */
+.cls-glyph {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.sq-badge .cls-glyph {
+  width: 64%;
+  height: 64%;
+}
 .bdg {
   display: inline-grid;
   place-items: center;
@@ -1289,6 +1305,13 @@ kbd {
   font-size: 11px;
   font-weight: 700;
   line-height: 1;
+  flex: none;
+}
+.bdg-sym {
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
   flex: none;
 }
 .bdg.brilliant {
@@ -1342,7 +1365,8 @@ kbd {
   font-size: 12px;
 }
 .bdg.bdg-md .bdg-sym {
-  font-size: 13px;
+  width: 16px;
+  height: 16px;
 }
 .bdg-label {
   font-family: "Roboto Flex", system-ui, sans-serif;
@@ -1503,10 +1527,13 @@ i.seg.forced {
   border-radius: 50%;
   background: var(--mc, var(--outline-var));
   color: var(--badge-ink);
-  font-family: "Roboto Mono", monospace;
-  font-weight: 700;
+  padding: 0;
   border: 2px solid var(--surface-low);
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+.corner-badge .cls-glyph {
+  width: 12px;
+  height: 12px;
 }
 .corner-badge {
   position: absolute;
@@ -1514,7 +1541,6 @@ i.seg.forced {
   right: -5px;
   width: 19px;
   height: 19px;
-  font-size: 10px;
   z-index: 3;
   pointer-events: none;
   transition: transform 0.3s var(--ease-spring);
@@ -1548,10 +1574,13 @@ i.seg.forced {
   right: 14px;
   width: 34px;
   height: 34px;
-  font-size: 15px;
   border-width: 3px;
   z-index: 2;
   animation: badgePop 0.45s var(--ease-spring);
+}
+.detail-corner .cls-glyph {
+  width: 19px;
+  height: 19px;
 }
 .detail-head {
   display: flex;
@@ -2469,8 +2498,11 @@ i.seg.forced {
   .detail-corner {
     width: 30px;
     height: 30px;
-    font-size: 13px;
     top: -14px;
+  }
+  .detail-corner .cls-glyph {
+    width: 16px;
+    height: 16px;
   }
   .move {
     padding: 9px 10px;

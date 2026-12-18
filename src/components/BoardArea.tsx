@@ -136,9 +136,13 @@ export function BoardArea({
   // Checkmate finale: only once the mating move is known (never on a loaded FEN).
   const matedKingSquare = chess && chess.isCheckmate() ? findKingSquare(chess, chess.turn()) : null;
   const showFinale = Boolean(matedKingSquare && lastMove && lastMoveSan && !mateDismissed);
+  const kingFile = matedKingSquare ? matedKingSquare.charCodeAt(0) - 97 : 0;
+  const kingDisplayFile = orientation === 'white' ? kingFile : 7 - kingFile;
+  // Topple toward the middle so a king on an edge file never clips off the board.
+  const toppleLeft = Boolean(showFinale && matedKingSquare && kingDisplayFile >= 4);
   const pieces = useMemo(
-    () => makePieceSet(showFinale ? matedKingSquare : null),
-    [showFinale, matedKingSquare],
+    () => makePieceSet(showFinale ? matedKingSquare : null, toppleLeft),
+    [showFinale, matedKingSquare, toppleLeft],
   );
 
   if (!chess) {

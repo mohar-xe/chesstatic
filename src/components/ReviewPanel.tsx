@@ -6,6 +6,7 @@ import { EvalBar } from './EvalBar';
 import { EvalGraph } from './EvalGraph';
 import { MoveList } from './MoveList';
 import { ClassificationBadge } from './ClassificationBadge';
+import { ClassificationGlyph } from './ClassificationGlyph';
 import { MiniPiece } from './pieces';
 import { CLASSIFICATION_META, CLASSIFICATION_ORDER, formatRelativeDate } from './classification';
 import {
@@ -820,7 +821,7 @@ export function ReviewPanel({ job, user }: Props) {
               <div className={`detail move-detail${reviewedMove ? ` mc-${reviewedMove.classification}` : ''}`}>
                 {reviewedMove && (
                   <span className="detail-corner" key={viewPly} aria-hidden="true">
-                    {CLASSIFICATION_META[reviewedMove.classification].symbol}
+                    <ClassificationGlyph classification={reviewedMove.classification} />
                   </span>
                 )}
                 {reviewedMove ? (

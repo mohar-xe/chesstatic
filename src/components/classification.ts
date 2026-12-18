@@ -2,7 +2,6 @@ import type { Classification } from '../chess/review';
 
 export type ClassificationMeta = {
   label: string;
-  symbol: string;
   /** Hex fallback used for board arrows (SVG attributes can't rely on CSS classes). */
   color: string;
   description: string;
@@ -11,61 +10,51 @@ export type ClassificationMeta = {
 export const CLASSIFICATION_META: Record<Classification, ClassificationMeta> = {
   brilliant: {
     label: 'Brilliant',
-    symbol: '!!',
     color: '#2eb6ab',
     description: 'A sound and stunning sacrifice.',
   },
   great: {
     label: 'Great',
-    symbol: '!',
     color: '#a9c7ff',
     description: 'A strong move that is clearly the only good option.',
   },
   best: {
     label: 'Best',
-    symbol: '★',
     color: '#8fd8c0',
     description: 'The engine’s top choice.',
   },
   excellent: {
     label: 'Excellent',
-    symbol: '✓',
     color: '#c7e59a',
     description: 'A very good move with almost no loss.',
   },
   good: {
     label: 'Good',
-    symbol: '✓',
     color: '#b1d18a',
     description: 'A reasonable move, though not the best.',
   },
   inaccuracy: {
     label: 'Inaccuracy',
-    symbol: '?!',
     color: '#e6c64c',
     description: 'A small slip that gives away some of the advantage.',
   },
   mistake: {
     label: 'Mistake',
-    symbol: '?',
     color: '#f2a66b',
     description: 'A serious error that changes the evaluation.',
   },
   blunder: {
     label: 'Blunder',
-    symbol: '??',
     color: '#ff9e9e',
     description: 'A game-changing error.',
   },
   forced: {
     label: 'Forced',
-    symbol: '→',
     color: '#a9ac9f',
     description: 'The only legal move.',
   },
   book: {
     label: 'Book',
-    symbol: '▣',
     color: '#d3bfa0',
     description: 'A known opening move.',
   },

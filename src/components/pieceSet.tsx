@@ -3,14 +3,15 @@ import type { PieceRenderObject } from 'react-chessboard';
 
 type PieceProps = { fill?: string; square?: string; svgStyle?: CSSProperties };
 
-function makePiece(color: 'w' | 'b', type: string, toppledSquare: string | null) {
+function makePiece(color: 'w' | 'b', type: string, toppledSquare: string | null, toppleLeft: boolean) {
   return function BoardPiece({ square }: PieceProps = {}) {
+    const isToppled = Boolean(square && square === toppledSquare);
     return (
       <svg
         viewBox="0 0 48 48"
         width="100%"
         height="100%"
-        className={`board-piece ${color}${square && square === toppledSquare ? ' toppled' : ''}`}
+        className={`board-piece ${color}${isToppled ? ` toppled${toppleLeft ? ' topple-left' : ''}` : ''}`}
         aria-hidden="true"
         focusable="false"
       >
@@ -21,19 +22,19 @@ function makePiece(color: 'w' | 'b', type: string, toppledSquare: string | null)
 }
 
 /** Custom piece set factory with an optional toppled king (checkmate finale). */
-export function makePieceSet(toppledSquare: string | null = null): PieceRenderObject {
+export function makePieceSet(toppledSquare: string | null = null, toppleLeft = false): PieceRenderObject {
   return {
-    wP: makePiece('w', 'p', toppledSquare),
-    wR: makePiece('w', 'r', toppledSquare),
-    wN: makePiece('w', 'n', toppledSquare),
-    wB: makePiece('w', 'b', toppledSquare),
-    wQ: makePiece('w', 'q', toppledSquare),
-    wK: makePiece('w', 'k', toppledSquare),
-    bP: makePiece('b', 'p', toppledSquare),
-    bR: makePiece('b', 'r', toppledSquare),
-    bN: makePiece('b', 'n', toppledSquare),
-    bB: makePiece('b', 'b', toppledSquare),
-    bQ: makePiece('b', 'q', toppledSquare),
-    bK: makePiece('b', 'k', toppledSquare),
+    wP: makePiece('w', 'p', toppledSquare, toppleLeft),
+    wR: makePiece('w', 'r', toppledSquare, toppleLeft),
+    wN: makePiece('w', 'n', toppledSquare, toppleLeft),
+    wB: makePiece('w', 'b', toppledSquare, toppleLeft),
+    wQ: makePiece('w', 'q', toppledSquare, toppleLeft),
+    wK: makePiece('w', 'k', toppledSquare, toppleLeft),
+    bP: makePiece('b', 'p', toppledSquare, toppleLeft),
+    bR: makePiece('b', 'r', toppledSquare, toppleLeft),
+    bN: makePiece('b', 'n', toppledSquare, toppleLeft),
+    bB: makePiece('b', 'b', toppledSquare, toppleLeft),
+    bQ: makePiece('b', 'q', toppledSquare, toppleLeft),
+    bK: makePiece('b', 'k', toppledSquare, toppleLeft),
   };
 }

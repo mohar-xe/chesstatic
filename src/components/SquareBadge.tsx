@@ -1,6 +1,6 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { Classification } from '../chess/review';
-import { CLASSIFICATION_META } from './classification';
+import { ClassificationGlyph } from './ClassificationGlyph';
 
 type Props = {
   /** Destination square of the selected move ("d3"); null hides the badge. */
@@ -34,29 +34,27 @@ function badgePosition(square: string, orientation: 'white' | 'black') {
 
 /**
  * On-board move coin (review): follows the selected move's destination square
- * with a spring slide, vivid classification colour, glyph and landing pop.
+ * with a smooth Material slide, classification colour and centred glyph.
  * Rendered as a child of `.board-wrap` (position: relative).
  */
 export function SquareBadge({ square, classification, orientation, ply }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const lastKey = useRef('');
-  const pos = square ? badgePosition(square, orientation) : null;
+  const [width, setWidth] = useState(0);
+  const pos = useMemo(() => (square ? badgePosition(square, orientation) : null), [square, orientation]);
 
-  // Keep the coin proportional to the square at any viewport size.
+  // Keep the coin proportional to its square at any viewport size.
   useEffect(() => {
     const badge = ref.current;
     const wrap = badge?.parentElement;
     if (!badge || !wrap) return;
-    const apply = (width: number) => {
-      if (!width) return;
-      const sq = width / 8;
-      badge.style.setProperty('--bw', `${sq * 0.56}px`);
-      badge.style.setProperty('--bf', `${sq * 0.34}px`);
+    const apply = (nextWidth: number) => {
+      if (nextWidth) setWidth(nextWidth);
     };
     apply(wrap.clientWidth);
     const ro = new ResizeObserver((entries) => {
-      const width = entries[0]?.contentRect.width;
-      if (width) apply(width);
+      const nextWidth = entries[0]?.contentRect.width;
+      if (nextWidth) apply(nextWidth);
     });
     ro.observe(wrap);
     return () => ro.disconnect();
@@ -78,10 +76,15 @@ export function SquareBadge({ square, classification, orientation, ply }: Props)
     badge.classList.add('land');
   }, [square, ply, orientation, classification]);
 
+  const sq = width / 8;
   const style: CSSProperties = {
-    display: pos ? 'grid' : 'none',
-    left: pos ? `${pos.x}%` : undefined,
-    top: pos ? `${pos.y}%` : undefined,
+    display: pos && width ? 'flex' : 'none',
+    width: width ? `${sq * 0.56}px` : undefined,
+    height: width ? `${sq * 0.56}px` : undefined,
+    transform:
+      pos && width
+        ? `translate3d(${(pos.x / 100) * width}px, ${(pos.y / 100) * width}px, 0) translate(-50%, -50%)`
+        : undefined,
   };
 
   return (
@@ -91,7 +94,9 @@ export function SquareBadge({ square, classification, orientation, ply }: Props)
       style={style}
       aria-hidden="true"
     >
-      {classification ? CLASSIFICATION_META[classification].symbol : ''}
+      <span className="sq-badge-inner">
+        {classification && <ClassificationGlyph classification={classification} />}
+      </span>
     </div>
   );
 }
