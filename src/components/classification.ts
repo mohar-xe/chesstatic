@@ -3,6 +3,7 @@ import type { Classification } from '../chess/review';
 export type ClassificationMeta = {
   label: string;
   symbol: string;
+  /** Hex fallback used for board arrows (SVG attributes can't rely on CSS classes). */
   color: string;
   description: string;
 };
@@ -11,66 +12,66 @@ export const CLASSIFICATION_META: Record<Classification, ClassificationMeta> = {
   brilliant: {
     label: 'Brilliant',
     symbol: '!!',
-    color: '#2dd4bf',
+    color: '#5eead4',
     description: 'A sound and stunning sacrifice.',
   },
   great: {
     label: 'Great',
     symbol: '!',
-    color: '#60a5fa',
+    color: '#a9c7ff',
     description: 'A strong move that is clearly the only good option.',
   },
   best: {
     label: 'Best',
     symbol: '★',
-    color: '#34d399',
+    color: '#8fd8c0',
     description: 'The engine’s top choice.',
   },
   excellent: {
     label: 'Excellent',
     symbol: '✓',
-    color: '#a3e635',
+    color: '#c7e59a',
     description: 'A very good move with almost no loss.',
   },
   good: {
     label: 'Good',
     symbol: '✓',
-    color: '#cbd5e1',
+    color: '#b1d18a',
     description: 'A reasonable move, though not the best.',
   },
   inaccuracy: {
     label: 'Inaccuracy',
     symbol: '?!',
-    color: '#fbbf24',
+    color: '#e6c64c',
     description: 'A small slip that gives away some of the advantage.',
   },
   mistake: {
     label: 'Mistake',
     symbol: '?',
-    color: '#fb923c',
+    color: '#f2a66b',
     description: 'A serious error that changes the evaluation.',
   },
   blunder: {
     label: 'Blunder',
     symbol: '??',
-    color: '#f87171',
+    color: '#ff9e9e',
     description: 'A game-changing error.',
   },
   forced: {
     label: 'Forced',
     symbol: '→',
-    color: '#94a3b8',
+    color: '#a9ac9f',
     description: 'The only legal move.',
   },
   book: {
     label: 'Book',
-    symbol: '▤',
-    color: '#c084fc',
+    symbol: '▣',
+    color: '#d3bfa0',
     description: 'A known opening move.',
   },
 };
 
-/** Order used when rendering the per-player summary rows. */
+/** Order used when rendering the per-player breakdown. */
 export const CLASSIFICATION_ORDER: Classification[] = [
   'brilliant',
   'great',
@@ -94,8 +95,8 @@ export function formatRelativeDate(timestamp: number): string {
 }
 
 export function accuracyColor(accuracy: number): string {
-  if (accuracy >= 90) return '#34d399';
-  if (accuracy >= 78) return '#a3e635';
-  if (accuracy >= 62) return '#fbbf24';
-  return '#f87171';
+  if (accuracy >= 90) return 'var(--c-best)';
+  if (accuracy >= 78) return 'var(--c-good)';
+  if (accuracy >= 62) return 'var(--c-inacc)';
+  return 'var(--c-blunder)';
 }

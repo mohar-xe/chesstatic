@@ -6,6 +6,7 @@ import {
   type SquareHandlerArgs,
 } from 'react-chessboard';
 import { Chess, type Square } from 'chess.js';
+import { CUSTOM_PIECES, MiniPiece } from './pieces';
 
 export type BoardMoveHandler = (from: string, to: string, promotion?: string) => boolean;
 
@@ -20,13 +21,11 @@ type Props = {
   arrows?: Arrow[];
 };
 
-const LIGHT_SQUARE = '#e8edf8';
-const DARK_SQUARE = '#7285b8';
+// Material 3 "chess green" board palette (matches src/index.css tokens).
+const LIGHT_SQUARE = '#EAEED2';
+const DARK_SQUARE = '#7E9A62';
 
-const PROMOTION_GLYPHS: Record<'w' | 'b', Record<string, string>> = {
-  w: { q: '♕', r: '♖', b: '♗', n: '♘' },
-  b: { q: '♛', r: '♜', b: '♝', n: '♞' },
-};
+const PROMO_NAMES: Record<string, string> = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' };
 
 function findKingSquare(chess: Chess, color: 'w' | 'b'): string | null {
   for (const row of chess.board()) {
@@ -77,28 +76,28 @@ export function BoardArea({
     if (!chess) return styles;
 
     if (lastMove) {
-      styles[lastMove.from] = { backgroundColor: 'rgba(250, 204, 21, 0.36)' };
-      styles[lastMove.to] = { backgroundColor: 'rgba(250, 204, 21, 0.36)' };
+      styles[lastMove.from] = { backgroundColor: 'color-mix(in srgb, var(--board-hl) 58%, transparent)' };
+      styles[lastMove.to] = { backgroundColor: 'color-mix(in srgb, var(--board-hl) 58%, transparent)' };
     }
     if (chess.inCheck()) {
       const kingSquare = findKingSquare(chess, chess.turn());
       if (kingSquare) {
         styles[kingSquare] = {
           background:
-            'radial-gradient(circle, rgba(248,113,113,0.95) 0%, rgba(248,113,113,0.5) 42%, rgba(248,113,113,0) 72%)',
+            'radial-gradient(circle, color-mix(in srgb, var(--error) 88%, transparent) 0%, color-mix(in srgb, var(--error) 45%, transparent) 42%, transparent 72%)',
         };
       }
     }
     if (selected) {
-      styles[selected] = { backgroundColor: 'rgba(139, 92, 246, 0.55)' };
+      styles[selected] = { backgroundColor: 'color-mix(in srgb, var(--primary) 50%, transparent)' };
     }
     for (const target of targets) {
       const isCapture = Boolean(chess.get(target as Square));
       styles[target] = isCapture
-        ? { boxShadow: 'inset 0 0 0 4px rgba(15, 23, 42, 0.45)' }
+        ? { boxShadow: 'inset 0 0 0 4px color-mix(in srgb, var(--on-surface) 42%, transparent)' }
         : {
             backgroundImage:
-              'radial-gradient(circle, rgba(15,23,42,0.42) 0%, rgba(15,23,42,0.42) 17%, rgba(15,23,42,0) 19%)',
+              'radial-gradient(circle, color-mix(in srgb, var(--on-surface) 36%, transparent) 0%, color-mix(in srgb, var(--on-surface) 36%, transparent) 16%, transparent 18%)',
           };
     }
     return styles;
@@ -182,6 +181,7 @@ export function BoardArea({
         options={{
           position: fen,
           boardOrientation: orientation,
+          pieces: CUSTOM_PIECES,
           onPieceDrop: handlePieceDrop,
           onSquareClick: handleSquareClick,
           canDragPiece: ({ piece, square }) =>
@@ -192,10 +192,10 @@ export function BoardArea({
           arrows: arrows ?? [],
           darkSquareStyle: { backgroundColor: DARK_SQUARE },
           lightSquareStyle: { backgroundColor: LIGHT_SQUARE },
-          darkSquareNotationStyle: { color: 'rgba(232, 237, 248, 0.82)' },
-          lightSquareNotationStyle: { color: 'rgba(46, 58, 92, 0.82)' },
+          darkSquareNotationStyle: { color: 'rgba(234, 238, 210, 0.82)' },
+          lightSquareNotationStyle: { color: 'rgba(55, 74, 38, 0.82)' },
           animationDurationInMs: 180,
-          boardStyle: { width: '100%', height: '100%', borderRadius: '10px', overflow: 'hidden' },
+          boardStyle: { width: '100%', height: '100%', borderRadius: '12px', overflow: 'hidden' },
         }}
       />
       {pendingPromotion && (
@@ -207,11 +207,11 @@ export function BoardArea({
                 <button
                   key={piece}
                   type="button"
-                  className={`promo-button promo-${movable}`}
+                  className="promo-button ripple"
                   onClick={() => choosePromotion(piece)}
-                  aria-label={`Promote to ${piece}`}
+                  aria-label={`Promote to ${PROMO_NAMES[piece]}`}
                 >
-                  {PROMOTION_GLYPHS[movable][piece]}
+                  <MiniPiece color={movable} type={piece} />
                 </button>
               ))}
             </div>

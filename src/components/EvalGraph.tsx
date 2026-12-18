@@ -1,6 +1,5 @@
-import { useMemo, useRef } from 'react';
+import { useMemo } from 'react';
 import { clamp, winProbabilityWhite, type WhiteEval } from '../chess/review';
-import { useElementWidth } from '../hooks/useElementWidth';
 
 type Props = {
   /** One entry per position (null = not evaluated yet). */
@@ -8,22 +7,23 @@ type Props = {
   /** Position index to highlight, or null for none. */
   selectedPosition: number | null;
   onSelectPosition?: (position: number) => void;
-  height?: number;
 };
 
+const W = 640;
+const H = 160;
+const PAD = 8;
+
 /**
- * White's win probability across the game (white area = White is winning).
- * Click a point to jump to that position.
+ * White's win probability across the game (line rises when White is winning).
+ * Reference-style chart: gradient area, dashed mid-line, move ticks and a
+ * movable marker. Click or drag anywhere to jump to that position.
  */
-export function EvalGraph({ evals, selectedPosition, onSelectPosition, height = 120 }: Props) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const width = useElementWidth(containerRef, 520);
-  const padY = 8;
+export function EvalGraph({ evals, selectedPosition, onSelectPosition }: Props) {
   const n = evals.length;
 
   const geometry = useMemo(() => {
-    const x = (index: number) => (n <= 1 ? width / 2 : (index / (n - 1)) * width);
-    const y = (winPct: number) => padY + (1 - winPct / 100) * (height - padY * 2);
+    const x = (index: number) => (n <= 1 ? W / 2 : (index / (n - 1)) * W);
+    const y = (winPct: number) => PAD + (1 - winPct / 100) * (H - PAD * 2);
     const points: { index: number; px: number; py: number }[] = [];
     for (let i = 0; i < n; i++) {
       const ev = evals[i];
@@ -31,66 +31,109 @@ export function EvalGraph({ evals, selectedPosition, onSelectPosition, height = 
       points.push({ index: i, px: x(i), py: y(winProbabilityWhite(ev)) });
     }
     return { x, y, points };
-  }, [evals, n, width, height]);
+  }, [evals, n]);
 
   const { points, y } = geometry;
+
+  // Smooth cubic path through the evaluated points.
+  let linePath = '';
+  if (points.length > 0) {
+    linePath = `M${points[0].px.toFixed(1)},${points[0].py.toFixed(1)}`;
+    if (points.length === 1) {
+      // A single point: draw a flat stub so something is visible.
+      linePath += `L${(points[0].px + 1).toFixed(1)},${points[0].py.toFixed(1)}`;
+    }
+    for (let i = 0; i < points.length - 1; i++) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(points.length - 1, i + 2)];
+      const c1x = p1.px + (p2.px - p0.px) / 6;
+      const c1y = p1.py + (p2.py - p0.py) / 6;
+      const c2x = p2.px - (p3.px - p1.px) / 6;
+      const c2y = p2.py - (p3.py - p1.py) / 6;
+      linePath += `C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2.px.toFixed(1)},${p2.py.toFixed(1)}`;
+    }
+  }
+
   const last = points[points.length - 1];
-  const linePath = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.px.toFixed(1)} ${p.py.toFixed(1)}`).join(' ');
+  const first = points[0];
   const areaPath =
-    points.length > 0 && last
-      ? `${linePath} L ${last.px.toFixed(1)} ${height} L ${points[0].px.toFixed(1)} ${height} Z`
+    points.length > 1 && last && first
+      ? `${linePath}L${last.px.toFixed(1)},${H}L${first.px.toFixed(1)},${H}Z`
       : '';
-  const gradientId = 'eval-graph-grad';
 
-  const handleClick = (event: React.MouseEvent<SVGSVGElement>) => {
-    if (!onSelectPosition || n === 0) return;
-    const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = (event.clientX - rect.left) / rect.width;
-    onSelectPosition(clamp(Math.round(ratio * (n - 1)), 0, n - 1));
-  };
-
+  const selectedEval =
+    selectedPosition !== null && selectedPosition >= 0 && selectedPosition < n ? evals[selectedPosition] : null;
   const selectedPoint =
-    selectedPosition !== null && selectedPosition >= 0 && selectedPosition < n && evals[selectedPosition]
-      ? { px: geometry.x(selectedPosition), py: y(winProbabilityWhite(evals[selectedPosition] as WhiteEval)) }
+    selectedEval && n > 0
+      ? {
+          xPct: (geometry.x(selectedPosition as number) / W) * 100,
+          yPct: (y(winProbabilityWhite(selectedEval)) / H) * 100,
+        }
       : null;
 
+  const indexFromClientX = (clientX: number, rect: DOMRect): number => {
+    if (rect.width <= 0 || n <= 1) return 0;
+    return clamp(Math.round(((clientX - rect.left) / rect.width) * (n - 1)), 0, n - 1);
+  };
+
+  const handlePointer = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!onSelectPosition || n === 0) return;
+    onSelectPosition(indexFromClientX(event.clientX, event.currentTarget.getBoundingClientRect()));
+  };
+
+  // Move-number ticks every 4 full moves.
+  const ticks: { index: number; label: number }[] = [];
+  for (let i = 1; i < n; i += 2) {
+    const moveNo = Math.ceil(i / 2);
+    if ((moveNo - 1) % 4 === 0 || i === n - 1) {
+      if (ticks.length === 0 || moveNo !== ticks[ticks.length - 1].label) ticks.push({ index: i, label: moveNo });
+    }
+  }
+
   return (
-    <div className="evalgraph" ref={containerRef} style={{ height }}>
-      <svg
-        width={width}
-        height={height}
-        viewBox={`0 0 ${width} ${height}`}
-        onClick={handleClick}
-        className={onSelectPosition ? 'clickable' : undefined}
-        role="img"
-        aria-label="Evaluation graph"
+    <div className="graph-wrap">
+      <div
+        className={`chart evalgraph${onSelectPosition ? ' clickable' : ''}`}
+        onPointerDown={(event) => {
+          if (!onSelectPosition) return;
+          event.currentTarget.setPointerCapture(event.pointerId);
+          handlePointer(event);
+        }}
+        onPointerMove={(event) => {
+          if (onSelectPosition && event.buttons) handlePointer(event);
+        }}
       >
-        <defs>
-          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#e2e8f0" stopOpacity="0.55" />
-            <stop offset="100%" stopColor="#e2e8f0" stopOpacity="0.04" />
-          </linearGradient>
-        </defs>
-        <rect x={0} y={0} width={width} height={height} fill="#0b1222" />
-        <line x1={0} x2={width} y1={y(50)} y2={y(50)} stroke="#334155" strokeDasharray="4 4" strokeWidth={1} />
-        {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
-        {linePath && <path d={linePath} fill="none" stroke="#e2e8f0" strokeWidth={1.75} strokeLinejoin="round" />}
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Evaluation graph">
+          <defs>
+            <linearGradient id="eval-graph-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.3" />
+              <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.02" />
+            </linearGradient>
+          </defs>
+          <line className="g-grid" x1="0" y1={PAD + 0.25 * (H - PAD * 2)} x2={W} y2={PAD + 0.25 * (H - PAD * 2)} />
+          <line className="g-grid" x1="0" y1={PAD + 0.75 * (H - PAD * 2)} x2={W} y2={PAD + 0.75 * (H - PAD * 2)} />
+          <line className="g-mid" x1="0" y1={y(50)} x2={W} y2={y(50)} vectorEffect="non-scaling-stroke" />
+          {areaPath && <path className="g-area" d={areaPath} fill="url(#eval-graph-grad)" />}
+          {linePath && (
+            <path className="g-line" d={linePath} fill="none" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" />
+          )}
+        </svg>
         {selectedPoint && (
           <>
-            <line
-              x1={selectedPoint.px}
-              x2={selectedPoint.px}
-              y1={0}
-              y2={height}
-              stroke="#a78bfa"
-              strokeWidth={1.5}
-              strokeOpacity={0.85}
-            />
-            <circle cx={selectedPoint.px} cy={selectedPoint.py} r={4.5} fill="#a78bfa" stroke="#0b1222" strokeWidth={2} />
+            <div className="g-guide" style={{ left: `${selectedPoint.xPct}%` }} />
+            <div className="g-marker" style={{ left: `${selectedPoint.xPct}%`, top: `${selectedPoint.yPct}%` }} />
           </>
         )}
-      </svg>
+      </div>
+      <div className="g-ticks" aria-hidden="true">
+        {ticks.map((tick) => (
+          <span key={tick.index} style={{ left: `${(tick.index / Math.max(1, n - 1)) * 100}%` }}>
+            {tick.label}
+          </span>
+        ))}
+      </div>
     </div>
   );
 }

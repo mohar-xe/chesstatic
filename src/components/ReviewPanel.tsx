@@ -5,7 +5,8 @@ import { EvalBar } from './EvalBar';
 import { EvalGraph } from './EvalGraph';
 import { MoveList } from './MoveList';
 import { ClassificationBadge } from './ClassificationBadge';
-import { CLASSIFICATION_META, CLASSIFICATION_ORDER, accuracyColor, formatRelativeDate } from './classification';
+import { MiniPiece } from './pieces';
+import { CLASSIFICATION_META, CLASSIFICATION_ORDER, formatRelativeDate } from './classification';
 import {
   createEngineAnalyzer,
   evalLabel,
@@ -34,6 +35,7 @@ import {
 } from '../lib/reviewHistory';
 import { loadAnalysisCache, saveAnalysisCache } from '../lib/analysisCache';
 import { getEngine } from '../engine/client';
+import { snack } from '../lib/toast';
 
 export type ReviewJob = {
   id: number;
@@ -54,25 +56,57 @@ type StartOptions = {
   depth?: number;
 };
 
-type IconProps = { name: 'first' | 'prev' | 'next' | 'last' };
+function moveNumber(ply: number): string {
+  return `${Math.floor(ply / 2) + 1}${ply % 2 === 0 ? '.' : '…'}`;
+}
 
-/** Inline SVG transport icons — emoji-style glyphs render as tofu on many systems. */
-function NavIcon({ name }: IconProps) {
-  const paths: Record<IconProps['name'], string> = {
-    first: 'M3 2h2v12H3zM13 2v12L6 8z',
-    prev: 'M11 2v12L4 8z',
-    next: 'M5 2v12l7-6z',
-    last: 'M11 2h2v12h-2zM3 2v12l7-6z',
-  };
+function AccuracyRing({ color, value }: { color: 'w' | 'b'; value: number | null }) {
+  const pct = value === null ? 0 : Math.max(0, Math.min(100, value));
+  // r = 34 → circumference 2πr ≈ 213.6
+  const offset = 213.6 * (1 - pct / 100);
   return (
-    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
-      <path d={paths[name]} fill="currentColor" />
-    </svg>
+    <div
+      className={`ring ring-${color}`}
+      role="img"
+      aria-label={`${color === 'w' ? 'White' : 'Black'} accuracy ${value === null ? 'unknown' : `${value.toFixed(1)}%`}`}
+    >
+      <svg viewBox="0 0 80 80" aria-hidden="true">
+        <circle className="track" cx="40" cy="40" r="34" />
+        <circle className="prog" cx="40" cy="40" r="34" style={{ strokeDashoffset: offset }} />
+      </svg>
+      <span className="ring-val acc-value">{value === null ? '—' : `${value.toFixed(1)}%`}</span>
+    </div>
   );
 }
 
-function moveNumber(ply: number): string {
-  return `${Math.floor(ply / 2) + 1}${ply % 2 === 0 ? '.' : '…'}`;
+function ReviewStrip({
+  side,
+  accuracy,
+  avgLoss,
+  phase,
+}: {
+  side: 'w' | 'b';
+  accuracy: number | null;
+  avgLoss: number | null;
+  phase: Phase;
+}) {
+  return (
+    <div className="strip">
+      <div className="strip-avatar">
+        <MiniPiece color={side} />
+      </div>
+      <div className="strip-id">
+        <div className="strip-name">{side === 'w' ? 'White' : 'Black'}</div>
+        <div className="strip-sub">
+          {avgLoss !== null ? `avg loss ${avgLoss} cp` : phase === 'analyzing' ? 'analyzing…' : '—'}
+        </div>
+      </div>
+      <div className={`acc-pill acc-${side}`}>
+        <b>{accuracy !== null ? `${accuracy.toFixed(1)}%` : '—'}</b>
+        <small>accuracy</small>
+      </div>
+    </div>
+  );
 }
 
 export function ReviewPanel({ job }: Props) {
@@ -88,6 +122,8 @@ export function ReviewPanel({ job }: Props) {
   const [selectedPly, setSelectedPly] = useState(-1);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [history, setHistory] = useState<ReviewHistoryEntry[]>(() => loadReviewHistory());
+  const [playing, setPlaying] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
 
   const runIdRef = useRef(0);
   const cancelRef = useRef(false);
@@ -100,64 +136,69 @@ export function ReviewPanel({ job }: Props) {
     depthRef.current = depth;
   }, [depth]);
 
-  const startAnalysis = useCallback(async (nextRun: GameImport, nextLabel: string, options: StartOptions = {}) => {
-    const runId = ++runIdRef.current;
-    cancelRef.current = false;
-    const depthForRun = options.depth ?? depthRef.current;
-    if (options.depth !== undefined && options.depth !== depthRef.current) {
-      depthRef.current = options.depth;
-      setDepth(options.depth);
-    }
-    const pgnForHistory = (options.pgn ?? runToPgn(nextRun, nextLabel)).trim();
-    setRunningDepth(depthForRun);
-    setError(null);
-    setSummary(null);
-    setRun(nextRun);
-    setLabel(nextLabel);
-    setPhase('analyzing');
-    setSelectedPly(-1);
-    setPartialEvals(new Array(nextRun.fens.length).fill(null));
-    setProgress({ done: 0, total: nextRun.fens.length });
-
-    try {
-      const analyzer = createEngineAnalyzer(getEngine(), depthForRun, cache);
-      const result = await runReview(nextRun, {
-        analyze: analyzer,
-        onProgress: (positions, done, total) => {
-          if (runIdRef.current !== runId) return;
-          setPartialEvals(positions.map((position) => (position ? position.eval : null)));
-          setProgress({ done, total });
-        },
-        isCancelled: () => cancelRef.current || runIdRef.current !== runId,
-      });
-      if (runIdRef.current !== runId) return;
-      if (!result) {
-        setPhase('idle');
-        return;
+  const startAnalysis = useCallback(
+    async (nextRun: GameImport, nextLabel: string, options: StartOptions = {}) => {
+      const runId = ++runIdRef.current;
+      cancelRef.current = false;
+      const depthForRun = options.depth ?? depthRef.current;
+      if (options.depth !== undefined && options.depth !== depthRef.current) {
+        depthRef.current = options.depth;
+        setDepth(options.depth);
       }
-      setSummary(result);
-      setPartialEvals(result.positions.map((position) => position.eval));
-      setPhase('done');
-      // Persist positions so re-opening this game later is instant, and
-      // remember the review locally (no account): latest first, same PGN replaces.
-      saveAnalysisCache(cache);
-      setHistory(
-        addReviewHistory({
-          pgn: pgnForHistory,
-          label: nextLabel,
-          depth: depthForRun,
-          date: Date.now(),
-          plies: result.moves.length,
-          accuracy: result.accuracy,
-          opening: result.opening?.name ?? null,
-        }),
-      );
-    } catch (err) {
-      if (runIdRef.current !== runId) return;
-      setError(err instanceof Error ? err.message : String(err));
-      setPhase('idle');
-    }
-  }, [cache]);
+      const pgnForHistory = (options.pgn ?? runToPgn(nextRun, nextLabel)).trim();
+      setPlaying(false);
+      setDialogOpen(false);
+      setRunningDepth(depthForRun);
+      setError(null);
+      setSummary(null);
+      setRun(nextRun);
+      setLabel(nextLabel);
+      setPhase('analyzing');
+      setSelectedPly(-1);
+      setPartialEvals(new Array(nextRun.fens.length).fill(null));
+      setProgress({ done: 0, total: nextRun.fens.length });
+
+      try {
+        const analyzer = createEngineAnalyzer(getEngine(), depthForRun, cache);
+        const result = await runReview(nextRun, {
+          analyze: analyzer,
+          onProgress: (positions, done, total) => {
+            if (runIdRef.current !== runId) return;
+            setPartialEvals(positions.map((position) => (position ? position.eval : null)));
+            setProgress({ done, total });
+          },
+          isCancelled: () => cancelRef.current || runIdRef.current !== runId,
+        });
+        if (runIdRef.current !== runId) return;
+        if (!result) {
+          setPhase('idle');
+          return;
+        }
+        setSummary(result);
+        setPartialEvals(result.positions.map((position) => position.eval));
+        setPhase('done');
+        // Persist positions so re-opening this game later is instant, and
+        // remember the review locally (no account): latest first, same PGN replaces.
+        saveAnalysisCache(cache);
+        setHistory(
+          addReviewHistory({
+            pgn: pgnForHistory,
+            label: nextLabel,
+            depth: depthForRun,
+            date: Date.now(),
+            plies: result.moves.length,
+            accuracy: result.accuracy,
+            opening: result.opening?.name ?? null,
+          }),
+        );
+      } catch (err) {
+        if (runIdRef.current !== runId) return;
+        setError(err instanceof Error ? err.message : String(err));
+        setPhase('idle');
+      }
+    },
+    [cache],
+  );
 
   // A new job arrives when "Analyze this game" is pressed in the Play tab.
   useEffect(() => {
@@ -169,6 +210,7 @@ export function ReviewPanel({ job }: Props) {
     cancelRef.current = true;
     runIdRef.current += 1;
     getEngine().stop();
+    setPlaying(false);
     setSummary(null);
     setPhase('idle');
   };
@@ -177,6 +219,8 @@ export function ReviewPanel({ job }: Props) {
     try {
       const imported = importPgn(pgnText);
       const nextLabel = describePgn(pgnText) || 'Imported PGN';
+      setDialogOpen(false);
+      setError(null);
       void startAnalysis(imported, nextLabel, { pgn: pgnText });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -185,6 +229,8 @@ export function ReviewPanel({ job }: Props) {
 
   const analyzeSample = () => {
     setPgnText(SAMPLE_PGN);
+    setError(null);
+    setDialogOpen(false);
     try {
       void startAnalysis(importPgn(SAMPLE_PGN), 'Morphy — Opera Game, Paris 1858', { pgn: SAMPLE_PGN });
     } catch (err) {
@@ -205,11 +251,13 @@ export function ReviewPanel({ job }: Props) {
   const resetToIdle = () => {
     cancelRef.current = true;
     runIdRef.current += 1;
+    setPlaying(false);
     setSummary(null);
     setRun(null);
     setPartialEvals([]);
     setSelectedPly(-1);
     setError(null);
+    setDialogOpen(false);
     setPhase('idle');
   };
 
@@ -218,6 +266,7 @@ export function ReviewPanel({ job }: Props) {
   const fens = run?.fens;
   const displayFen = fens && fens.length > 0 ? fens[viewPly + 1] ?? fens[0] ?? START_FEN : START_FEN;
   const positionIndex = fens && fens.length > 0 ? viewPly + 1 : -1;
+  const canNav = Boolean(run) && phase !== 'idle';
 
   const graphEvals = useMemo<(WhiteEval | null)[]>(() => {
     if (summary) return summary.positions.map((position) => position.eval);
@@ -252,36 +301,93 @@ export function ReviewPanel({ job }: Props) {
 
   const keyMoments = useMemo(() => (summary ? findKeyMoments(summary, 3) : []), [summary]);
 
-  // Arrow keys navigate the game while a review is loaded.
+  const goPly = useCallback((next: number | ((current: number) => number)) => {
+    setPlaying(false);
+    setSelectedPly(next);
+  }, []);
+
+  const flipBoard = useCallback(() => {
+    setPlaying(false);
+    setOrientation((current) => (current === 'white' ? 'black' : 'white'));
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    if (!run || phase === 'idle' || totalMoves === 0) return;
+    if (playing) {
+      setPlaying(false);
+      return;
+    }
+    if (selectedPly >= totalMoves - 1) setSelectedPly(-1);
+    setPlaying(true);
+  }, [run, phase, totalMoves, playing, selectedPly]);
+
+  // Autoplay: step through the moves at ~1 move per second.
+  useEffect(() => {
+    if (!playing || phase === 'idle' || !run) return;
+    const timer = setInterval(() => {
+      setSelectedPly((ply) => Math.min(totalMoves - 1, ply + 1));
+    }, 950);
+    return () => clearInterval(timer);
+  }, [playing, phase, run, totalMoves]);
+
+  useEffect(() => {
+    if (playing && phase !== 'idle' && totalMoves > 0 && selectedPly >= totalMoves - 1) setPlaying(false);
+  }, [playing, phase, selectedPly, totalMoves]);
+
+  // Arrow keys / Space / F navigate the game while a review is loaded.
   useEffect(() => {
     if (!run || phase === 'idle') return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.metaKey || event.ctrlKey || event.altKey || dialogOpen) return;
       const target = event.target as HTMLElement | null;
       if (target && ['TEXTAREA', 'INPUT', 'SELECT'].includes(target.tagName)) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        setSelectedPly((ply) => Math.max(-1, ply - 1));
+        goPly((ply) => Math.max(-1, ply - 1));
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        setSelectedPly((ply) => Math.min(totalMoves - 1, ply + 1));
+        goPly((ply) => Math.min(totalMoves - 1, ply + 1));
       } else if (event.key === 'Home') {
         event.preventDefault();
-        setSelectedPly(-1);
+        goPly(-1);
       } else if (event.key === 'End') {
         event.preventDefault();
-        setSelectedPly(totalMoves - 1);
+        goPly(totalMoves - 1);
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        togglePlay();
+      } else if (event.key.toLowerCase() === 'f') {
+        flipBoard();
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [run, phase, totalMoves]);
+  }, [run, phase, totalMoves, goPly, togglePlay, flipBoard, dialogOpen]);
+
+  // Escape closes the PGN dialog.
+  useEffect(() => {
+    if (!dialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setDialogOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dialogOpen]);
 
   const moveIndicator = (() => {
     if (!run) return 'No game loaded';
     if (viewPly < 0) return 'Starting position';
     const move = run.moves[viewPly];
     return `${moveNumber(viewPly)} ${move.san}`;
+  })();
+
+  const moveSub = (() => {
+    if (!run || totalMoves === 0) return phase === 'analyzing' ? 'Loading…' : 'Open a game to begin';
+    if (viewPly < 0) {
+      return `${Math.ceil(totalMoves / 2)} move${Math.ceil(totalMoves / 2) === 1 ? '' : 's'} · starting position`;
+    }
+    const color = run.moves[viewPly].color === 'w' ? 'White' : 'Black';
+    return `Move ${Math.floor(viewPly / 2) + 1} of ${Math.ceil(totalMoves / 2)} · ${color}`;
   })();
 
   const reviewedMove = summary && viewPly >= 0 ? summary.moves[viewPly] : null;
@@ -293,98 +399,200 @@ export function ReviewPanel({ job }: Props) {
     return pvToSan(reviewedMove.fenBefore, reviewedMove.pv, 6);
   }, [reviewedMove]);
 
+  const copyPgn = async () => {
+    if (!run) return;
+    const pgn = pgnText.trim() || runToPgn(run, label);
+    try {
+      await navigator.clipboard.writeText(pgn);
+      snack('PGN copied to clipboard');
+    } catch {
+      snack('Clipboard unavailable in this browser');
+    }
+  };
+
+  const shareReview = async () => {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      snack('Review link copied');
+    } catch {
+      snack('Clipboard unavailable in this browser');
+    }
+  };
+
+  const topSide: 'w' | 'b' = orientation === 'white' ? 'b' : 'w';
+  const bottomSide: 'w' | 'b' = orientation === 'white' ? 'w' : 'b';
+  const stripProps = (side: 'w' | 'b') => ({
+    side,
+    accuracy: summary ? summary.accuracy[side] : null,
+    avgLoss: summary ? Math.round(summary.avgCpLoss[side]) : null,
+    phase,
+  });
+
+  const lastSan = summary?.moves[summary.moves.length - 1]?.san ?? '';
+
   return (
     <div className="review-layout">
-      <section className="board-column">
-        <div className="board-row">
-          <EvalBar evaluation={barEval} orientation={orientation} />
-          <div className="board-wrap">
-            <BoardArea fen={displayFen} orientation={orientation} lastMove={lastMove} arrows={arrows} />
+      <section className="board-col" aria-label="Board">
+        <div className="stack">
+          <ReviewStrip {...stripProps(topSide)} />
+          <div className="board-row">
+            <EvalBar evaluation={barEval} orientation={orientation} />
+            <div className="board-wrap">
+              <BoardArea fen={displayFen} orientation={orientation} lastMove={lastMove} arrows={arrows} />
+            </div>
           </div>
+          <ReviewStrip {...stripProps(bottomSide)} />
         </div>
 
-        <div className="nav-row">
+        <div className="card transport">
+          <div className="t-group">
+            <button
+              type="button"
+              className="icon-btn t-btn ripple"
+              onClick={() => goPly(-1)}
+              disabled={!canNav || viewPly <= -1}
+              aria-label="First position"
+            >
+              <span className="msr" aria-hidden="true">
+                keyboard_double_arrow_left
+              </span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn t-btn ripple"
+              onClick={() => goPly((ply) => Math.max(-1, ply - 1))}
+              disabled={!canNav || viewPly <= -1}
+              aria-label="Previous move"
+            >
+              <span className="msr" aria-hidden="true">
+                chevron_left
+              </span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn t-btn play ripple"
+              onClick={togglePlay}
+              disabled={!canNav}
+              aria-label={playing ? 'Pause autoplay' : 'Autoplay'}
+              aria-pressed={playing}
+            >
+              <span className="msr fill" aria-hidden="true">
+                {playing ? 'pause' : 'play_arrow'}
+              </span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn t-btn ripple"
+              onClick={() => goPly((ply) => Math.min(totalMoves - 1, ply + 1))}
+              disabled={!canNav || viewPly >= totalMoves - 1}
+              aria-label="Next move"
+            >
+              <span className="msr" aria-hidden="true">
+                chevron_right
+              </span>
+            </button>
+            <button
+              type="button"
+              className="icon-btn t-btn ripple"
+              onClick={() => goPly(totalMoves - 1)}
+              disabled={!canNav || viewPly >= totalMoves - 1}
+              aria-label="Last position"
+            >
+              <span className="msr" aria-hidden="true">
+                keyboard_double_arrow_right
+              </span>
+            </button>
+          </div>
+          <div className="readout" key={`${viewPly}-${run?.moves.length ?? 0}`}>
+            <div className="readout-san nav-label">{moveIndicator}</div>
+            <div className="readout-sub">{moveSub}</div>
+          </div>
           <button
             type="button"
-            className="btn btn-icon"
-            onClick={() => setSelectedPly(-1)}
-            disabled={!run || phase === 'idle' || viewPly <= -1}
-            aria-label="First position"
+            className="icon-btn t-btn ripple"
+            onClick={flipBoard}
+            aria-label="Flip board"
+            aria-pressed={orientation === 'black'}
           >
-            <NavIcon name="first" />
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => setSelectedPly(Math.max(-1, viewPly - 1))}
-            disabled={!run || phase === 'idle' || viewPly <= -1}
-            aria-label="Previous move"
-          >
-            <NavIcon name="prev" />
-          </button>
-          <span className="nav-label">{moveIndicator}</span>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => setSelectedPly(Math.min(totalMoves - 1, viewPly + 1))}
-            disabled={!run || phase === 'idle' || viewPly >= totalMoves - 1}
-            aria-label="Next move"
-          >
-            <NavIcon name="next" />
-          </button>
-          <button
-            type="button"
-            className="btn btn-icon"
-            onClick={() => setSelectedPly(totalMoves - 1)}
-            disabled={!run || phase === 'idle' || viewPly >= totalMoves - 1}
-            aria-label="Last position"
-          >
-            <NavIcon name="last" />
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm nav-flip"
-            onClick={() => setOrientation((current) => (current === 'white' ? 'black' : 'white'))}
-          >
-            Flip
+            <span className="msr" aria-hidden="true">
+              swap_vert
+            </span>
           </button>
         </div>
 
         {graphVisible && (
-          <div className="graph-card">
+          <div className="card graph-card">
+            <div className="card-head">
+              <span className="card-title">Evaluation</span>
+              <div className="spacer" />
+              <span className="mini-chip">
+                <span className="msr" aria-hidden="true">
+                  touch_app
+                </span>
+                click to jump
+              </span>
+            </div>
             <EvalGraph
               evals={graphEvals}
               selectedPosition={positionIndex >= 0 ? positionIndex : null}
-              onSelectPosition={(position) => setSelectedPly(position - 1)}
+              onSelectPosition={(position) => goPly(position - 1)}
             />
-            <div className="graph-caption">
-              <span className="muted small">{label}</span>
-              <span className="muted small">White advantage ↑ · click to jump</span>
+            <div className="g-caption">
+              <span className="msr" aria-hidden="true">
+                swap_vert
+              </span>
+              White advantage ↑ · Black advantage ↓ · {label}
             </div>
           </div>
         )}
       </section>
 
-      <aside className="side-column">
-        {error && (
+      <aside className="review-col" aria-label="Review">
+        {error && !dialogOpen && (
           <div className="card card-error" role="alert">
+            <div className="card-head">
+              <span className="card-title">
+                <span className="msr" aria-hidden="true">
+                  error
+                </span>
+                Something went wrong
+              </span>
+            </div>
             <p className="error-text">{error}</p>
           </div>
         )}
 
         {phase === 'analyzing' && (
-          <div className="card">
-            <h2 className="card-title">
-              Analyzing <span className="spinner" aria-hidden="true" />
-            </h2>
-            <p className="muted small">{label}</p>
-            <div className="progress" role="progressbar" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="card analyzing-card">
+            <div className="card-head">
+              <span className="card-title">
+                Analyzing <span className="spinner" aria-hidden="true" />
+              </span>
+              <div className="spacer" />
+              <span className="mini-chip">
+                <span className="msr" aria-hidden="true">
+                  memory
+                </span>
+                depth {runningDepth}
+              </span>
+            </div>
+            <p className="muted small review-label">{label}</p>
+            <div
+              className="progress"
+              role="progressbar"
+              aria-valuenow={progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div className="progress-bar" style={{ width: `${progressPct}%` }} />
             </div>
-            <p className="small progress-text">
+            <p className="small muted progress-text">
               Position {progress.done} / {progress.total || '…'} · depth {runningDepth}
             </p>
-            <button type="button" className="btn btn-block" onClick={cancelAnalysis}>
+            <button type="button" className="btn-tonal btn-block ripple" onClick={cancelAnalysis}>
+              <span className="msr" aria-hidden="true">
+                close
+              </span>
               Cancel
             </button>
           </div>
@@ -392,46 +600,68 @@ export function ReviewPanel({ job }: Props) {
 
         {phase === 'done' && summary && run && (
           <>
-            <div className="card">
-              <div className="card-header-row">
-                <h2 className="card-title">Game review</h2>
-                <span className="muted small">depth {runningDepth}</span>
-              </div>
-              <p className="muted small review-label">{label}</p>
-              {summary.opening && (
-                <p className="opening-line">
-                  <span className="muted small">Opening</span>
-                  <span className="opening-name">
-                    {summary.opening.name}
-                    {summary.opening.namePlies > 0 && (
-                      <span className="muted small"> · {Math.ceil(summary.opening.namePlies / 2)} moves of theory</span>
-                    )}
+            <div className="card summary">
+              <div className="card-head">
+                <span className="card-title">Game review</span>
+                <div className="spacer" />
+                <span className="mini-chip">
+                  <span className="msr" aria-hidden="true">
+                    memory
                   </span>
-                </p>
-              )}
-              <div className="acc-grid">
+                  depth {runningDepth}
+                </span>
+              </div>
+              <div className="opening">
+                <div className="opening-icon">
+                  <span className="msr" aria-hidden="true">
+                    menu_book
+                  </span>
+                </div>
+                <div className="opening-text">
+                  <b className="opening-name">{summary.opening?.name ?? 'Unknown opening'}</b>
+                  <small className="review-label">
+                    {summary.opening && summary.opening.namePlies > 0
+                      ? `${Math.ceil(summary.opening.namePlies / 2)} move${Math.ceil(summary.opening.namePlies / 2) === 1 ? '' : 's'} of theory · `
+                      : ''}
+                    {label}
+                  </small>
+                </div>
+              </div>
+              <div className="rings">
                 {(['w', 'b'] as const).map((color) => (
-                  <div className="acc-col" key={color}>
-                    <span className="acc-side">{color === 'w' ? 'White' : 'Black'}</span>
-                    <span className="acc-value" style={{ color: accuracyColor(summary.accuracy[color]) }}>
-                      {summary.accuracy[color].toFixed(1)}%
-                    </span>
-                    <span className="muted small">avg loss {Math.round(summary.avgCpLoss[color])} cp</span>
+                  <div className="ring-box" key={color}>
+                    <AccuracyRing color={color} value={summary.accuracy[color]} />
+                    <div className="ring-meta">
+                      <b>{color === 'w' ? 'White' : 'Black'}</b>
+                      <small>{Math.round(summary.avgCpLoss[color])} cp avg loss</small>
+                    </div>
                   </div>
                 ))}
               </div>
               <div className="counts">
                 {(['w', 'b'] as const).map((color) => {
+                  const movesCount = summary.moves.filter((move) => move.color === color).length;
                   const present = CLASSIFICATION_ORDER.filter((c) => summary.counts[color][c] > 0);
                   return (
-                    <div className="counts-row" key={color}>
-                      <span className="counts-side">{color === 'w' ? 'White' : 'Black'}</span>
-                      <div className="counts-badges">
-                        {present.length === 0 && <span className="muted small">—</span>}
+                    <div className="breakdown" key={color}>
+                      <div className="bd-label">
+                        {color === 'w' ? 'White' : 'Black'} — {movesCount} move{movesCount === 1 ? '' : 's'}
+                      </div>
+                      <div className="bd-bar">
                         {present.map((c) => (
-                          <span className="count-chip" key={c}>
+                          <i
+                            key={c}
+                            className={`seg ${c}`}
+                            style={{ width: `${(summary.counts[color][c] / Math.max(1, movesCount)) * 100}%` }}
+                            title={`${CLASSIFICATION_META[c].label} · ${summary.counts[color][c]}`}
+                          />
+                        ))}
+                      </div>
+                      <div className="bd-chips">
+                        {present.map((c) => (
+                          <span className="cls-chip" key={c} title={CLASSIFICATION_META[c].label}>
                             <ClassificationBadge classification={c} />
-                            <span>{summary.counts[color][c]}</span>
+                            {summary.counts[color][c]}
                           </span>
                         ))}
                       </div>
@@ -441,112 +671,173 @@ export function ReviewPanel({ job }: Props) {
               </div>
             </div>
 
+            <div className="card moves-card">
+              <div className="card-head">
+                <span className="card-title">Moves</span>
+                <div className="spacer" />
+                <span className="kbd-hint">
+                  <kbd>←</kbd>
+                  <kbd>→</kbd> browse
+                </span>
+                <button
+                  type="button"
+                  className="icon-btn ripple compact"
+                  aria-label="Copy PGN"
+                  title="Copy PGN"
+                  onClick={copyPgn}
+                >
+                  <span className="msr" aria-hidden="true">
+                    content_copy
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn ripple compact"
+                  aria-label="Share"
+                  title="Copy review link"
+                  onClick={shareReview}
+                >
+                  <span className="msr" aria-hidden="true">
+                    share
+                  </span>
+                </button>
+              </div>
+              <MoveList
+                moves={summary.moves.map((move) => ({ san: move.san, classification: move.classification }))}
+                selected={viewPly >= 0 ? viewPly : null}
+                onSelect={(ply) => goPly(ply)}
+                maxHeight={300}
+              />
+              <div className="divider" />
+              <div className="detail move-detail">
+                {reviewedMove ? (
+                  <>
+                    <div className="detail-head">
+                      <span className="detail-san">
+                        {moveNumber(viewPly)} {reviewedMove.san}
+                      </span>
+                      <ClassificationBadge
+                        classification={reviewedMove.classification}
+                        size="md"
+                        withLabel
+                      />
+                    </div>
+                    <div className="detail-caption">
+                      {CLASSIFICATION_META[reviewedMove.classification].description}
+                    </div>
+                    <div className="stats">
+                      <div className="stat">
+                        <small>Move accuracy</small>
+                        <b>{reviewedMove.accuracy.toFixed(1)}%</b>
+                      </div>
+                      <div className="stat">
+                        <small>Centipawn loss</small>
+                        <b>{Math.round(reviewedMove.cpLoss)}</b>
+                      </div>
+                      <div className="stat">
+                        <small>Eval before</small>
+                        <b>{evalLabel(reviewedMove.evalBefore)}</b>
+                      </div>
+                      <div className="stat">
+                        <small>Eval after</small>
+                        <b>{evalLabel(reviewedMove.evalAfter)}</b>
+                      </div>
+                    </div>
+                    {reviewedMove.bestMove && reviewedMove.bestMove !== reviewedMove.uci && (
+                      <p className="best-was">
+                        <span className="muted small">Best was</span>{' '}
+                        <strong>
+                          {uciToSan(reviewedMove.fenBefore, reviewedMove.bestMove) ?? reviewedMove.bestMove}
+                        </strong>
+                      </p>
+                    )}
+                    {bestLineSan.length > 0 && (
+                      <div className="pv">
+                        <div className="pv-label">
+                          <span className="msr" aria-hidden="true">
+                            route
+                          </span>
+                          Engine line
+                        </div>
+                        <div className="pv-chips">
+                          {bestLineSan.map((san, index) => (
+                            <span key={`${index}-${san}`} className={`pv-chip${index === 0 ? ' head' : ''}`}>
+                              {san}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <p className="detail-empty muted small">
+                    Starting position — press <kbd>→</kbd> or pick a move to see the engine’s take.
+                  </p>
+                )}
+              </div>
+              <div className="result-row">
+                <span className="msr" aria-hidden="true">
+                  flag
+                </span>
+                {lastSan.endsWith('#') ? 'Checkmate' : 'Review complete'} · {summary.moves.length} plies · depth{' '}
+                {runningDepth}
+              </div>
+              <button type="button" className="btn-filled ripple" onClick={resetToIdle}>
+                <span className="msr" aria-hidden="true">
+                  upload_file
+                </span>
+                Analyze another game
+              </button>
+            </div>
+
             {keyMoments.length > 0 && (
-              <div className="card">
-                <div className="card-header-row">
-                  <h2 className="card-title">Key moments</h2>
-                  <span className="muted small">click to jump</span>
+              <div className="card moments">
+                <div className="card-head">
+                  <span className="card-title">Key moments</span>
+                  <div className="spacer" />
+                  <span className="mini-chip">
+                    {keyMoments.length} swing{keyMoments.length === 1 ? '' : 's'}
+                  </span>
                 </div>
                 <div className="keymoments">
                   {keyMoments.map((moment) => (
                     <button
                       type="button"
                       key={moment.ply}
-                      className={`keymoment ${viewPly === moment.ply ? 'active' : ''}`}
-                      onClick={() => setSelectedPly(moment.ply)}
+                      className={`moment keymoment ripple${viewPly === moment.ply ? ' active' : ''}`}
+                      onClick={() => goPly(moment.ply)}
                     >
-                      <span className="keymoment-head">
-                        <span className="keymoment-move">
+                      <ClassificationBadge classification={moment.classification} />
+                      <span className="moment-body">
+                        <span className="m-san">
                           {moveNumber(moment.ply)} {run.moves[moment.ply]?.san}
                         </span>
-                        <ClassificationBadge classification={moment.classification} />
+                        <span className="m-swing">
+                          {moment.title} · {moment.detail}
+                        </span>
                       </span>
-                      <span className="keymoment-title">{moment.title}</span>
-                      <span className="keymoment-detail">{moment.detail}</span>
+                      <span className="msr" aria-hidden="true">
+                        chevron_right
+                      </span>
                     </button>
                   ))}
                 </div>
               </div>
             )}
-
-            {reviewedMove && (
-              <div className="card move-detail">
-                <div className="move-detail-head">
-                  <span className="move-detail-title">
-                    {moveNumber(viewPly)} {reviewedMove.san}
-                  </span>
-                  <ClassificationBadge classification={reviewedMove.classification} size="md" withLabel />
-                </div>
-                <p className="muted small move-detail-desc">
-                  {CLASSIFICATION_META[reviewedMove.classification].description}
-                </p>
-                <div className="detail-grid">
-                  <div>
-                    <span className="muted small">Move accuracy</span>
-                    <strong>{reviewedMove.accuracy.toFixed(1)}%</strong>
-                  </div>
-                  <div>
-                    <span className="muted small">Centipawn loss</span>
-                    <strong>{Math.round(reviewedMove.cpLoss)}</strong>
-                  </div>
-                  <div>
-                    <span className="muted small">Eval before</span>
-                    <strong>{evalLabel(reviewedMove.evalBefore)}</strong>
-                  </div>
-                  <div>
-                    <span className="muted small">Eval after</span>
-                    <strong>{evalLabel(reviewedMove.evalAfter)}</strong>
-                  </div>
-                </div>
-                {reviewedMove.bestMove && reviewedMove.bestMove !== reviewedMove.uci && (
-                  <p className="engine-line">
-                    <span className="muted small">Best was</span>{' '}
-                    <strong>{uciToSan(reviewedMove.fenBefore, reviewedMove.bestMove) ?? reviewedMove.bestMove}</strong>
-                    {bestLineSan.length > 0 && (
-                      <span className="engine-pv">
-                        {' '}
-                        · line: {bestLineSan.join(' ')}
-                      </span>
-                    )}
-                  </p>
-                )}
-                {reviewedMove.bestMove === reviewedMove.uci && bestLineSan.length > 1 && (
-                  <p className="engine-line">
-                    <span className="muted small">Line</span>{' '}
-                    <span className="engine-pv">{bestLineSan.join(' ')}</span>
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="card">
-              <div className="card-header-row">
-                <h2 className="card-title">Moves</h2>
-                <span className="muted small">← → to browse</span>
-              </div>
-              <MoveList
-                moves={summary.moves.map((move) => ({ san: move.san, classification: move.classification }))}
-                selected={viewPly >= 0 ? viewPly : null}
-                onSelect={(ply) => setSelectedPly(ply)}
-                maxHeight={300}
-              />
-              <button type="button" className="btn btn-block" onClick={resetToIdle}>
-                Analyze another game
-              </button>
-            </div>
           </>
         )}
 
         {phase === 'analyzing' && run && (
-          <div className="card">
-            <div className="card-header-row">
-              <h2 className="card-title">Moves</h2>
-              <span className="muted small">browse while it runs</span>
+          <div className="card moves-card">
+            <div className="card-head">
+              <span className="card-title">Moves</span>
+              <div className="spacer" />
+              <span className="mini-chip">browse while it runs</span>
             </div>
             <MoveList
               moves={run.moves.map((move) => ({ san: move.san }))}
               selected={viewPly >= 0 ? viewPly : null}
-              onSelect={(ply) => setSelectedPly(ply)}
+              onSelect={(ply) => goPly(ply)}
               maxHeight={300}
             />
           </div>
@@ -554,47 +845,63 @@ export function ReviewPanel({ job }: Props) {
 
         {phase === 'idle' && (
           <>
-            <div className="card">
-              <h2 className="card-title">Review a game</h2>
+            <div className="card review-start">
+              <div className="card-head">
+                <span className="card-title">Review a game</span>
+                <div className="spacer" />
+                <span className="mini-chip">
+                  <span className="msr" aria-hidden="true">
+                    bolt
+                  </span>
+                  unlimited
+                </span>
+              </div>
               <p className="muted small">
                 Paste a PGN, or play a game in the Play tab and press “Analyze this game”. Stockfish runs entirely in
                 your browser, so reviews are unlimited and free.
               </p>
-              <textarea
-                className="pgn-input"
-                value={pgnText}
-                onChange={(event) => setPgnText(event.target.value)}
-                placeholder={'1. e4 e5 2. Nf3 Nc6 3. Bb5 …'}
-                rows={6}
-                spellCheck={false}
-                aria-label="PGN"
-              />
-              <div className="field-row">
-                <label className="field">
-                  <span className="field-label">Depth</span>
-                  <select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>
-                    <option value={10}>Quick (10)</option>
-                    <option value={13}>Standard (13)</option>
-                    <option value={16}>Deep (16)</option>
-                  </select>
-                </label>
-                <button type="button" className="btn btn-primary" onClick={analyzePgn}>
-                  Analyze PGN
-                </button>
-              </div>
-              <button type="button" className="btn btn-ghost btn-block" onClick={analyzeSample}>
+              <button
+                type="button"
+                className="btn-filled ripple"
+                onClick={() => {
+                  setError(null);
+                  setDialogOpen(true);
+                }}
+              >
+                <span className="msr" aria-hidden="true">
+                  upload_file
+                </span>
+                Analyze a PGN
+              </button>
+              <button type="button" className="btn-tonal btn-block ripple" onClick={analyzeSample}>
+                <span className="msr" aria-hidden="true">
+                  auto_awesome
+                </span>
                 Try the sample game
               </button>
+              <label className="field-stack">
+                <span className="field-label">Depth</span>
+                <select value={depth} onChange={(event) => setDepth(Number(event.target.value))}>
+                  <option value={10}>Quick (10)</option>
+                  <option value={13}>Standard (13)</option>
+                  <option value={16}>Deep (16)</option>
+                </select>
+              </label>
               <p className="hint">
                 The engine (~7 MB) downloads once on first use, then is cached by your browser.
               </p>
             </div>
 
             {history.length > 0 && (
-              <div className="card">
-                <div className="card-header-row">
-                  <h2 className="card-title">Recent reviews</h2>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setHistory(clearReviewHistory())}>
+              <div className="card history-card">
+                <div className="card-head">
+                  <span className="card-title">Recent reviews</span>
+                  <div className="spacer" />
+                  <button
+                    type="button"
+                    className="btn-text ripple"
+                    onClick={() => setHistory(clearReviewHistory())}
+                  >
                     Clear
                   </button>
                 </div>
@@ -603,7 +910,7 @@ export function ReviewPanel({ job }: Props) {
                     <li className="history-item" key={entry.id}>
                       <button
                         type="button"
-                        className="history-main"
+                        className="history-main ripple"
                         onClick={() => openHistoryEntry(entry)}
                         disabled={!entry.pgn.trim()}
                       >
@@ -615,7 +922,7 @@ export function ReviewPanel({ job }: Props) {
                       </button>
                       <button
                         type="button"
-                        className="history-remove"
+                        className="history-remove ripple"
                         aria-label={`Remove ${entry.label}`}
                         onClick={() => setHistory(removeReviewHistory(entry.id))}
                       >
@@ -630,6 +937,58 @@ export function ReviewPanel({ job }: Props) {
           </>
         )}
       </aside>
+
+      {dialogOpen && (
+        <div
+          className="scrim open"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dlgTitle"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setDialogOpen(false);
+          }}
+        >
+          <div className="dialog">
+            <h2 id="dlgTitle">
+              <span className="msr fill" aria-hidden="true">
+                auto_awesome
+              </span>
+              Analyze another game
+            </h2>
+            <p>
+              Paste a PGN below and the engine will review every move, flag the turning points, and score your
+              accuracy.
+            </p>
+            {error && (
+              <p className="error-text dialog-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="field">
+              <textarea
+                id="pgnInput"
+                className="pgn-input"
+                value={pgnText}
+                onChange={(event) => setPgnText(event.target.value)}
+                placeholder={'[Event "Casual game"]\n1. e4 e5 2. Nf3 Nc6 3. Bb5 ...'}
+                rows={6}
+                spellCheck={false}
+                aria-label="PGN"
+                autoFocus
+              />
+              <label htmlFor="pgnInput">PGN notation</label>
+            </div>
+            <div className="dialog-actions">
+              <button type="button" className="btn-text ripple" onClick={() => setDialogOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="btn-tonal ripple" onClick={analyzePgn}>
+                Start review
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -36,11 +36,18 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
     const container = scrollRef.current;
     if (!container) return;
     const active = container.querySelector<HTMLElement>('[data-selected="true"]');
-    active?.scrollIntoView({ block: 'nearest' });
+    if (!active) return;
+    // Scroll only the move list, not the page.
+    const top = active.offsetTop;
+    const height = active.offsetHeight;
+    if (top < container.scrollTop + 8) container.scrollTop = Math.max(0, top - 8);
+    else if (top + height > container.scrollTop + container.clientHeight - 8) {
+      container.scrollTop = top + height - container.clientHeight + 8;
+    }
   }, [selected, moves.length]);
 
   if (moves.length === 0) {
-    return <p className="muted move-list-empty">{emptyMessage}</p>;
+    return <p className="muted small move-list-empty">{emptyMessage}</p>;
   }
 
   const renderMove = (entry: { item: MoveListItem; ply: number } | undefined) => {
@@ -48,13 +55,13 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
     const isSelected = selected === entry.ply;
     const content = (
       <>
-        <span className="move-san">{entry.item.san}</span>
+        <span className="san">{entry.item.san}</span>
         {entry.item.classification && <ClassificationBadge classification={entry.item.classification} />}
       </>
     );
     if (!onSelect) {
       return (
-        <span className={`move-cell ${isSelected ? 'selected' : ''}`} data-selected={isSelected}>
+        <span className={`move move-static${isSelected ? ' sel' : ''}`} data-selected={isSelected}>
           {content}
         </span>
       );
@@ -62,7 +69,7 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
     return (
       <button
         type="button"
-        className={`move-cell move-button ${isSelected ? 'selected' : ''}`}
+        className={`move move-button ripple${isSelected ? ' sel selected' : ''}`}
         data-selected={isSelected}
         onClick={() => onSelect(entry.ply)}
       >
@@ -74,8 +81,8 @@ export function MoveList({ moves, selected = null, onSelect, maxHeight = 320, em
   return (
     <div className="move-list" ref={scrollRef} style={{ maxHeight }}>
       {rows.map((row) => (
-        <div className="move-row" key={row.number}>
-          <span className="move-number">{row.number}.</span>
+        <div className="mrow" key={row.number}>
+          <span className="mnum">{row.number}.</span>
           {renderMove(row.white)}
           {renderMove(row.black)}
         </div>

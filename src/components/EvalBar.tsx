@@ -10,25 +10,25 @@ export function EvalBar({ evaluation, orientation }: Props) {
   const whitePct = evaluation ? winProbabilityWhite(evaluation) : 50;
   const whiteAtBottom = orientation === 'white';
   const label = evalLabel(evaluation);
-  const whiteAhead = evaluation ? (evaluation.mate !== null ? evaluation.mate > 0 : evaluation.cp >= 0) : true;
-  const labelAtTop = whiteAhead !== whiteAtBottom;
+  const whiteAhead = evaluation ? (evaluation.mate !== null ? evaluation.mate > 0 : evaluation.cp >= 0) : null;
 
   return (
     <div className="evalbar" role="img" aria-label={`Evaluation ${label}`}>
-      <div className="evalbar-track">
+      <span
+        className={`eval-label mono${whiteAhead === true ? ' white-ahead' : whiteAhead === false ? ' black-ahead' : ''}`}
+      >
+        {label}
+      </span>
+      <div className="eval-track">
         <div
-          className="evalbar-white"
+          className="eval-fill"
           style={{
             height: `${whitePct}%`,
             top: whiteAtBottom ? 'auto' : 0,
             bottom: whiteAtBottom ? 0 : 'auto',
           }}
         />
-        <div className="evalbar-mid" />
       </div>
-      <span className={`evalbar-label ${labelAtTop ? 'at-top' : 'at-bottom'} ${whiteAhead ? 'white-ahead' : 'black-ahead'}`}>
-        {label}
-      </span>
     </div>
   );
 }

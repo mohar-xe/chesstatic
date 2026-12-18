@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { BoardArea } from './BoardArea';
 import { MoveList } from './MoveList';
+import { MiniPiece } from './pieces';
 import { useChessGame, type PlayerColor } from '../hooks/useChessGame';
 import { importPlayedMoves, type GameImport } from '../chess/game';
 import { useEngineStatus } from '../engine/client';
+import { snack } from '../lib/toast';
 
 const BOT_LEVELS = [
   { label: 'Beginner', skill: 0 },
@@ -18,6 +20,34 @@ const BOT_LEVELS = [
 type Props = {
   onReview: (run: GameImport, label: string) => void;
 };
+
+type StripProps = {
+  side: PlayerColor;
+  name: string;
+  tag: string;
+  tagClass?: string;
+  sub: string;
+  status: string;
+  active: boolean;
+};
+
+function PlayerStrip({ side, name, tag, tagClass, sub, status, active }: StripProps) {
+  return (
+    <div className={`strip${active ? ' active' : ''}`}>
+      <div className="strip-avatar">
+        <MiniPiece color={side} />
+      </div>
+      <div className="strip-id">
+        <div className="strip-name">
+          {name}
+          {tag && <span className={`tag${tagClass ? ` ${tagClass}` : ''}`}>{tag}</span>}
+        </div>
+        {sub && <div className="strip-sub">{sub}</div>}
+      </div>
+      {status && <span className="strip-status">{status}</span>}
+    </div>
+  );
+}
 
 export function PlayPanel({ onReview }: Props) {
   const game = useChessGame();
@@ -62,28 +92,73 @@ export function PlayPanel({ onReview }: Props) {
     try {
       await navigator.clipboard.writeText(game.getPgn());
       setCopied(true);
+      snack('PGN copied to clipboard');
       if (copiedTimer.current) clearTimeout(copiedTimer.current);
       copiedTimer.current = setTimeout(() => setCopied(false), 1500);
     } catch {
       // Clipboard can be unavailable on insecure origins; ignore quietly.
+      snack('Clipboard unavailable in this browser');
     }
+  };
+
+  const topSide: PlayerColor = orientation === 'white' ? 'b' : 'w';
+  const bottomSide: PlayerColor = orientation === 'white' ? 'w' : 'b';
+  const botSide: PlayerColor | null = config.botEnabled ? (config.playerColor === 'w' ? 'b' : 'w') : null;
+
+  const stripFor = (side: PlayerColor): StripProps => {
+    const sideToMove = !gameOver && snapshot.turn === side;
+    if (config.botEnabled) {
+      if (side === botSide) {
+        const level = BOT_LEVELS.find((entry) => entry.skill === config.botSkill)?.label ?? 'Bot';
+        return {
+          side,
+          name: 'Stockfish',
+          tag: 'Engine',
+          sub: level,
+          status: sideToMove ? (thinking ? 'thinking…' : 'to move') : '',
+          active: sideToMove,
+        };
+      }
+      return {
+        side,
+        name: 'You',
+        tag: 'You',
+        tagClass: 'you',
+        sub: `Playing ${side === 'w' ? 'White' : 'Black'}`,
+        status: sideToMove ? 'your move' : '',
+        active: sideToMove,
+      };
+    }
+    return {
+      side,
+      name: side === 'w' ? 'White' : 'Black',
+      tag: '',
+      sub: sideToMove ? '' : 'waiting',
+      status: sideToMove ? 'to move' : '',
+      active: sideToMove,
+    };
   };
 
   return (
     <div className="play-layout">
-      <section className="board-column">
-        <div className="board-row">
-          <div className="board-wrap">
-            <BoardArea
-              fen={snapshot.fen}
-              orientation={orientation}
-              interactive
-              lastMove={snapshot.lastMove}
-              onMove={game.tryMove}
-            />
+      <section className="board-col" aria-label="Board">
+        <div className="stack">
+          <PlayerStrip {...stripFor(topSide)} />
+          <div className="board-row">
+            <div className="board-wrap">
+              <BoardArea
+                fen={snapshot.fen}
+                orientation={orientation}
+                interactive
+                lastMove={snapshot.lastMove}
+                onMove={game.tryMove}
+              />
+            </div>
           </div>
+          <PlayerStrip {...stripFor(bottomSide)} />
         </div>
-        <div className="status-line">
+
+        <div className={`status-bar${gameOver ? ' over' : ''}`} role="status">
           <span className={`status-dot ${gameOver ? 'over' : snapshot.turn === 'w' ? 'white' : 'black'}`} />
           <span className="status-text">
             {statusText}
@@ -93,22 +168,30 @@ export function PlayPanel({ onReview }: Props) {
         </div>
       </section>
 
-      <aside className="side-column">
-        <div className="card">
-          <h2 className="card-title">New game</h2>
-          <div className="seg" role="group" aria-label="Opponent">
-            <button type="button" className={botEnabled ? 'active' : ''} onClick={() => setBotEnabled(true)}>
+      <aside className="review-col" aria-label="Game controls">
+        <div className="card newgame-card">
+          <div className="card-head">
+            <span className="card-title">New game</span>
+            <div className="spacer" />
+            {botEnabled && engineStatus === 'loading' && <span className="spinner" aria-hidden="true" />}
+          </div>
+          <div className="segmented" role="group" aria-label="Opponent">
+            <button type="button" className={`ripple${botEnabled ? ' active' : ''}`} onClick={() => setBotEnabled(true)}>
               Play vs bot
             </button>
-            <button type="button" className={!botEnabled ? 'active' : ''} onClick={() => setBotEnabled(false)}>
+            <button
+              type="button"
+              className={`ripple${!botEnabled ? ' active' : ''}`}
+              onClick={() => setBotEnabled(false)}
+            >
               Two players
             </button>
           </div>
           {botEnabled && (
             <>
-              <div className="field">
+              <div className="field-stack">
                 <span className="field-label">Your color</span>
-                <div className="seg seg-small" role="group" aria-label="Your color">
+                <div className="segmented segmented-small" role="group" aria-label="Your color">
                   {(
                     [
                       ['w', 'White'],
@@ -119,7 +202,7 @@ export function PlayPanel({ onReview }: Props) {
                     <button
                       key={value}
                       type="button"
-                      className={colorPref === value ? 'active' : ''}
+                      className={`ripple${colorPref === value ? ' active' : ''}`}
                       onClick={() => setColorPref(value)}
                     >
                       {label}
@@ -127,7 +210,7 @@ export function PlayPanel({ onReview }: Props) {
                   ))}
                 </div>
               </div>
-              <label className="field">
+              <label className="field-stack">
                 <span className="field-label">Engine strength</span>
                 <select value={skill} onChange={(event) => setSkill(Number(event.target.value))}>
                   {BOT_LEVELS.map((level) => (
@@ -139,44 +222,85 @@ export function PlayPanel({ onReview }: Props) {
               </label>
             </>
           )}
-          <button type="button" className="btn btn-primary btn-block" onClick={startGame}>
+          <button type="button" className="btn-filled ripple" onClick={startGame}>
+            <span className="msr" aria-hidden="true">
+              refresh
+            </span>
             New game
           </button>
           {botEnabled && engineStatus === 'loading' && (
             <p className="hint">Loading engine (7 MB, first time only)…</p>
           )}
           {botEnabled && engineStatus === 'error' && (
-            <p className="hint hint-error">Engine failed to load. Check that /engine/stockfish-lite-single.js is reachable.</p>
+            <p className="hint hint-error">
+              Engine failed to load. Check that /engine/stockfish-lite-single.js is reachable.
+            </p>
           )}
         </div>
 
-        <div className="card">
-          <div className="card-header-row">
-            <h2 className="card-title">Moves</h2>
-            <span className="muted small">{snapshot.moves.length} plies</span>
+        <div className="card moves-card">
+          <div className="card-head">
+            <span className="card-title">Moves</span>
+            <div className="spacer" />
+            <span className="mini-chip">
+              <span className="msr" aria-hidden="true">
+                list
+              </span>
+              {snapshot.moves.length} plies
+            </span>
           </div>
           <MoveList moves={snapshot.moves.map((move) => ({ san: move.san }))} emptyMessage="Make a move to get started." />
-          <div className="button-row">
-            <button type="button" className="btn" onClick={game.undo} disabled={snapshot.moves.length === 0}>
+          <div className="play-actions">
+            <button
+              type="button"
+              className="btn-tonal ripple"
+              onClick={game.undo}
+              disabled={snapshot.moves.length === 0}
+            >
+              <span className="msr" aria-hidden="true">
+                undo
+              </span>
               Undo
             </button>
-            <button type="button" className="btn" onClick={game.flip}>
+            <button type="button" className="btn-tonal ripple" onClick={game.flip}>
+              <span className="msr" aria-hidden="true">
+                swap_vert
+              </span>
               Flip
             </button>
-            <button type="button" className="btn" onClick={handleCopyPgn} disabled={snapshot.moves.length === 0}>
-              {copied ? 'Copied ✓' : 'Copy PGN'}
+            <button
+              type="button"
+              className="btn-tonal ripple"
+              onClick={handleCopyPgn}
+              disabled={snapshot.moves.length === 0}
+            >
+              <span className="msr" aria-hidden="true">
+                content_copy
+              </span>
+              {copied ? 'Copied' : 'PGN'}
             </button>
-            <button type="button" className="btn btn-danger" onClick={game.resign} disabled={gameOver}>
+            <button
+              type="button"
+              className="btn-tonal danger ripple"
+              onClick={game.resign}
+              disabled={gameOver}
+            >
+              <span className="msr" aria-hidden="true">
+                flag
+              </span>
               Resign
             </button>
           </div>
           <button
             type="button"
-            className="btn btn-accent btn-block"
+            className="btn-filled ripple"
             onClick={handleReview}
             disabled={snapshot.moves.length < 2}
             title={snapshot.moves.length < 2 ? 'Play a few moves first' : undefined}
           >
+            <span className="msr" aria-hidden="true">
+              auto_awesome
+            </span>
             Analyze this game
           </button>
         </div>

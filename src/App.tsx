@@ -1,10 +1,14 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlayPanel } from './components/PlayPanel';
 import { ReviewPanel, type ReviewJob } from './components/ReviewPanel';
+import { Snackbar } from './components/Snackbar';
+import { PieceDefs } from './components/pieces';
 import { useEngineStatus, type EngineStatus } from './engine/client';
+import { snack } from './lib/toast';
 import type { GameImport } from './chess/game';
 
 type Tab = 'play' | 'review';
+type Theme = 'dark' | 'light';
 
 const ENGINE_LABEL: Record<EngineStatus, string> = {
   idle: '',
@@ -13,11 +17,48 @@ const ENGINE_LABEL: Record<EngineStatus, string> = {
   error: 'Engine error',
 };
 
+function initialTheme(): Theme {
+  if (typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light') return 'light';
+  return 'dark';
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('play');
+  const [theme, setTheme] = useState<Theme>(initialTheme);
   const [reviewJob, setReviewJob] = useState<ReviewJob | null>(null);
   const engineStatus = useEngineStatus();
   const jobIdRef = useRef(0);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('chesstatic-theme', theme);
+    } catch {
+      // Storage can be unavailable in private mode; theme still applies.
+    }
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#12140E' : '#F9FAEF');
+  }, [theme]);
+
+  // Material-style ripple on any element with the `.ripple` class.
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as HTMLElement | null;
+      const host = target?.closest<HTMLElement>('.ripple');
+      if (!host) return;
+      const rect = host.getBoundingClientRect();
+      const size = Math.max(rect.width, rect.height) * 2.2;
+      const ink = document.createElement('span');
+      ink.className = 'ink';
+      ink.style.width = `${size}px`;
+      ink.style.height = `${size}px`;
+      ink.style.left = `${event.clientX - rect.left - size / 2}px`;
+      ink.style.top = `${event.clientY - rect.top - size / 2}px`;
+      host.appendChild(ink);
+      ink.addEventListener('animationend', () => ink.remove());
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, []);
 
   const handleReview = useCallback((run: GameImport, label: string) => {
     jobIdRef.current += 1;
@@ -26,34 +67,98 @@ export default function App() {
     window.scrollTo({ top: 0 });
   }, []);
 
+  const selectTab = (next: Tab) => {
+    setTab(next);
+    window.scrollTo({ top: 0 });
+  };
+
   return (
     <div className="app">
-      <header className="app-header">
-        <div className="app-header-inner">
-          <button type="button" className="brand" onClick={() => setTab('play')} aria-label="Chesstatic home">
-            <span className="brand-mark" aria-hidden="true">
-              ♞
+      <PieceDefs />
+
+      <header className="topbar">
+        <button type="button" className="brand ripple" onClick={() => selectTab('play')} aria-label="Chesstatic home">
+          <span className="logo" aria-hidden="true">
+            <svg viewBox="0 0 48 48">
+              <use href="#cs-p-n" />
+            </svg>
+          </span>
+          <span className="wordmark brand-name">chesstatic</span>
+        </button>
+
+        <nav className="tabs" role="tablist" aria-label="Mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'play'}
+            className={`tab ripple${tab === 'play' ? ' active' : ''}`}
+            onClick={() => selectTab('play')}
+          >
+            <span className="msr" aria-hidden="true">
+              sports_esports
             </span>
-            <span className="brand-name">chesstatic</span>
+            Play
           </button>
-          <nav className="tabs" aria-label="Sections">
-            <button type="button" className={tab === 'play' ? 'active' : ''} onClick={() => setTab('play')}>
-              Play
-            </button>
-            <button type="button" className={tab === 'review' ? 'active' : ''} onClick={() => setTab('review')}>
-              Game Review
-            </button>
-          </nav>
-          {engineStatus !== 'idle' && (
-            <span className={`engine-pill engine-${engineStatus}`} title="Stockfish 17.1 Lite (WASM), running in your browser">
-              <span className="engine-dot" aria-hidden="true" />
-              {ENGINE_LABEL[engineStatus]}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'review'}
+            className={`tab ripple${tab === 'review' ? ' active' : ''}`}
+            onClick={() => selectTab('review')}
+          >
+            <span className="msr fill" aria-hidden="true">
+              query_stats
             </span>
-          )}
-        </div>
+            Game Review
+          </button>
+        </nav>
+
+        <div className="spacer" />
+
+        {engineStatus !== 'idle' && (
+          <span
+            className={`chip engine-chip engine-pill engine-${engineStatus}`}
+            title="Stockfish 17.1 Lite (WASM), running in your browser"
+          >
+            <span className="dot" aria-hidden="true" />
+            <span className="txt">{ENGINE_LABEL[engineStatus]}</span>
+          </span>
+        )}
+
+        <button
+          type="button"
+          className="icon-btn ripple"
+          onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
+          aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+          title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
+        >
+          <span className="msr" aria-hidden="true">
+            {theme === 'dark' ? 'light_mode' : 'dark_mode'}
+          </span>
+        </button>
+        <button
+          type="button"
+          className="icon-btn ripple"
+          onClick={() => snack('Shortcuts · ← → moves · Space autoplay · F flip')}
+          aria-label="Shortcuts"
+          title="Shortcuts"
+        >
+          <span className="msr" aria-hidden="true">
+            help
+          </span>
+        </button>
+        <button
+          type="button"
+          className="avatar ripple"
+          onClick={() => snack('Local-first — no account needed')}
+          aria-label="Account"
+          title="Local-first — no account needed"
+        >
+          M
+        </button>
       </header>
 
-      <main className="container">
+      <main className="app-main">
         {/* Both panels stay mounted so a game in progress survives tab switches. */}
         <div className="tab-panel" hidden={tab !== 'play'}>
           <PlayPanel onReview={handleReview} />
@@ -64,11 +169,39 @@ export default function App() {
       </main>
 
       <footer className="app-footer">
-        <span>
-          Stockfish 17.1 Lite runs locally in your browser · engine is GPLv3 · no accounts, no server-side analysis
-          costs.
-        </span>
+        Stockfish 17.1 Lite runs locally in your browser · engine is GPLv3 · no accounts, no server-side analysis costs.
       </footer>
+
+      <nav className="bottomnav" aria-label="Mode">
+        <button
+          type="button"
+          className={`bnav-item ripple${tab === 'play' ? ' active' : ''}`}
+          onClick={() => selectTab('play')}
+          aria-current={tab === 'play' ? 'page' : undefined}
+        >
+          <span className="bnav-pill">
+            <span className="msr" aria-hidden="true">
+              sports_esports
+            </span>
+          </span>
+          Play
+        </button>
+        <button
+          type="button"
+          className={`bnav-item ripple${tab === 'review' ? ' active' : ''}`}
+          onClick={() => selectTab('review')}
+          aria-current={tab === 'review' ? 'page' : undefined}
+        >
+          <span className="bnav-pill">
+            <span className="msr fill" aria-hidden="true">
+              query_stats
+            </span>
+          </span>
+          Review
+        </button>
+      </nav>
+
+      <Snackbar />
     </div>
   );
 }

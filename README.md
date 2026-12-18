@@ -6,10 +6,11 @@ Play chess against a bot or a friend, then get an **unlimited, free game review*
 classifications, eval graph and best-move arrows. Everything the big sites charge for is computed **in the visitor's
 browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing runs on free, no-credit-card hosting.
 
-> **Current: Phase 1 — Play + Game Review + review extras.** Play tab (vs bot / two players, full rules, promotion
-> picker, undo, resign, PGN export) + Game Review tab (PGN import or one-click review) with opening recognition, book
-> moves, brilliant/great heuristics, key moments and locally saved review history. Accounts, multiplayer, puzzles and
-> lessons are planned next — see [Roadmap](#roadmap).
+> **Current: Phase 1 — Play + Game Review + review extras, Material 3 redesign.** Play tab (vs bot / two players,
+> full rules, promotion picker, undo, resign, PGN export) + Game Review tab (PGN import or one-click review) with
+> opening recognition, book moves, brilliant/great heuristics, key moments and locally saved review history. The UI is
+> redesigned with a Material 3 "chess green" design system, dark/light themes, a custom SVG piece set and a mobile
+> bottom navigation bar. Accounts, multiplayer, puzzles and lessons are planned next — see [Roadmap](#roadmap).
 
 ## Features
 
@@ -24,13 +25,25 @@ browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing
 - Paste any PGN or review your just-played game
 - Stockfish WASM analysis at Quick (10) / Standard (13) / Deep (16) depth, with progress bar and cancel
 - Per-player **accuracy %** (Lichess win-probability formula) and average centipawn loss
-- Per-move classifications: **Brilliant !!, Great !, Best ★, Excellent ✓, Good ✓, Inaccuracy ?!, Mistake ?, Blunder ??, Forced →, Book ▤**
+- Per-move classifications: **Brilliant !!, Great !, Best ★, Excellent ✓, Good ✓, Inaccuracy ?!, Mistake ?, Blunder ??, Forced →, Book ▣**
 - **Opening recognition** — 135 main lines name the opening (e.g. “Ruy Lopez: Closed”) and mark book plies
 - **Key moments** — the game's turning points (sacrifices, only-moves, blunders) as click-to-jump cards
-- Eval graph (White win probability) — click anywhere to jump; ← → / Home / End keyboard navigation
+- Eval graph (White win probability) — click or drag anywhere to jump; ← → / Home / End navigate, Space toggles
+  autoplay, F flips the board
 - Eval bar, board arrows for the best move and the played move, engine line in SAN, per-move accuracy & cp loss
 - **Recent reviews** saved in the browser (PGN, depth, accuracy, opening) — re-open one in under a second
 - Position results cached by `depth|fen` and persisted, so re-analysing a known game is near-instant
+- PGN import lives in a Material dialog with inline validation; transient feedback uses a snackbar
+
+**Design / UI**
+- Material 3 design system seeded from chess green: tonal surfaces, pill controls, tonal state layers and ripples
+- **Dark & light themes** with a topbar toggle, persisted in `localStorage` (`chesstatic-theme`) and applied before
+  first paint
+- Original rounded **custom SVG piece set** (no third-party artwork), green board palette, animated transports and
+  accuracy rings
+- Responsive: two-column desktop layout, single column under 1120 px, mobile bottom navigation, icon-only engine chip
+  and full-width cards under 760 px
+- Type: Roboto Flex + Roboto Mono, icons via Material Symbols Rounded (Google Fonts, with system fallbacks)
 
 How the extra labels are decided (all heuristics, documented in `classifyMove` in `src/chess/review.ts`):
 - **Book**: the move follows one of the 135 curated opening lines (each validated as legal by the smoke test), unless
@@ -66,7 +79,11 @@ Browser (static SPA — Cloudflare Workers static assets / Pages)
   - `src/lib/reviewHistory.ts`, `src/lib/analysisCache.ts` — localStorage persistence for recent reviews and position
     results (no account, survives reloads)
   - `src/hooks/useChessGame.ts` — game state machine + bot turn effect
-  - `src/components/` — `BoardArea`, `EvalBar`, `EvalGraph`, `MoveList`, `PlayPanel`, `ReviewPanel`, badges
+  - `src/components/` — `BoardArea`, `EvalBar`, `EvalGraph`, `MoveList`, `PlayPanel`, `ReviewPanel`,
+    `ClassificationBadge`, `pieces.tsx` (custom SVG piece symbols + react-chessboard renderer), `Snackbar`
+  - `src/lib/toast.ts` — tiny pub/sub for snackbar messages
+  - `src/index.css` — Material 3 tokens (dark/light), layout, board palette, classification colours, responsive rules
+  - `index.html` — fonts, meta/theme-color, pre-paint theme bootstrap script
   - `scripts/smoke.ts` — runs the real WASM engine through the same TS code in Node
 
 ## Local development
@@ -124,10 +141,11 @@ zero-config choice.
 |---|---|---|
 | **P0** | Static SPA, play vs bot / 2P, Game Review with Stockfish WASM, Cloudflare deploy config | ✅ live |
 | **P1** | Brilliant/great/book heuristics (MultiPV 2), 135-line opening book + opening names, key moments, review history + persisted position cache | ✅ live |
+| **UI** | Material 3 redesign: chess-green tokens, dark/light themes, custom SVG pieces, mobile bottom nav, PGN dialog | ✅ live |
 | **P2** | Accounts + profiles + saved games (Cloudflare Worker + D1 + Better Auth) | next |
 | **P3** | Realtime multiplayer: Durable Object game rooms, authoritative clocks, matchmaking, Glicko-2, chat | planned |
 | **P4** | Puzzles: Lichess CC0 puzzle DB, Puzzle Rush, puzzle rating | planned |
-| **P5** | Lessons (MDX), themes, insights/stats, friends & clubs, PWA polish | planned |
+| **P5** | Lessons (MDX), insights/stats, friends & clubs, PWA polish | planned |
 | **Later** | "Premium" entitlement flag for gated features (no payments needed) | planned |
 
 ## Free-tier notes (Cloudflare, Dec 2026)
@@ -148,5 +166,6 @@ All of the above require **no credit card**. Stockfish is not on that list becau
   features. Pick a name you own before publishing — "Chesstatic" is a placeholder brand.
 - `public/engine/*` is Stockfish.js 17.1 (© Chess.com, LLC; GPLv3). Keep the files unmodified and keep the source
   available (this repo + upstream).
-- Board pieces come from `react-chessboard`'s built-in set. If you later add Lichess piece sets, credit them (CC BY-SA).
+- Board pieces are an original SVG set designed for Chesstatic (`src/components/pieces.tsx`) — no third-party
+  artwork. If you later add Lichess piece sets, credit them (CC BY-SA).
 - Planned puzzle data comes from the Lichess puzzle database (CC0).
