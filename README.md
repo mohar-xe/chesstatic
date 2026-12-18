@@ -1,5 +1,7 @@
 # Chesstatic
 
+**Live: https://chesstatic.official-mohar-d.workers.dev** · source: https://github.com/mohar-xe/chesstatic
+
 Play chess against a bot or a friend, then get an **unlimited, free game review** — accuracy scores, move
 classifications, eval graph and best-move arrows. Everything the big sites charge for is computed **in the visitor's
 browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing runs on free, no-credit-card hosting.
