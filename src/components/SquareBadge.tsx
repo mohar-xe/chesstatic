@@ -2,20 +2,6 @@ import { useEffect, useRef, type CSSProperties } from 'react';
 import type { Classification } from '../chess/review';
 import { CLASSIFICATION_META } from './classification';
 
-/** Vivid, theme-independent coin colours (white glyph on all of them). */
-const SQ_COLORS: Record<Classification, string> = {
-  brilliant: '#1BADA6',
-  best: '#4E9F3D',
-  great: '#5B93D4',
-  excellent: '#7FAF3F',
-  good: '#7D9B5A',
-  book: '#A18265',
-  inaccuracy: '#C79104',
-  mistake: '#DE8A2E',
-  blunder: '#CE4141',
-  forced: '#7B8187',
-};
-
 type Props = {
   /** Destination square of the selected move ("d3"); null hides the badge. */
   square: string | null;
@@ -96,11 +82,15 @@ export function SquareBadge({ square, classification, orientation, ply }: Props)
     display: pos ? 'grid' : 'none',
     left: pos ? `${pos.x}%` : undefined,
     top: pos ? `${pos.y}%` : undefined,
-    backgroundColor: classification ? SQ_COLORS[classification] : SQ_COLORS.forced,
   };
 
   return (
-    <div ref={ref} className="sq-badge" style={style} aria-hidden="true">
+    <div
+      ref={ref}
+      className={`sq-badge ${classification ?? 'forced'}`}
+      style={style}
+      aria-hidden="true"
+    >
       {classification ? CLASSIFICATION_META[classification].symbol : ''}
     </div>
   );
