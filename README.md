@@ -78,7 +78,9 @@ Cloudflare Worker (single deployment; serves the SPA + API)
  ├─ /api/profile          profile + review/saved-game counts
  ├─ /api/reviews          cloud-synced Game Review history
  ├─ /api/games            saved Play games
- └─ D1 (SQLite)           auth tables + saved_games
+ ├─ /api/track            cookieless page-view ping (first-party analytics)
+ ├─ /api/stats            admin-only registrations + unique visitors JSON (STATS_TOKEN)
+ └─ D1 (SQLite)           auth tables + saved_games + analytics aggregates
         │
    Browser (static SPA)
     ├─ chess.js                     rules, PGN/FEN, legal moves
@@ -94,9 +96,11 @@ Cloudflare Worker (single deployment; serves the SPA + API)
   `public/engine/` (GPLv3 — source is this repo + upstream). The single-threaded build needs no special COOP/COEP
   headers, so it works on any static host including mobile browsers.
 - **Code map:**
-  - `worker/index.ts` — Hono Worker: Better Auth mount, profile, reviews and saved-games APIs
+  - `worker/index.ts` — Hono Worker: Better Auth mount, profile, reviews, saved-games, analytics APIs
   - `worker/auth.ts` — Better Auth config (D1 adapter, email/password, `bio` additional field, local dev secret)
+  - `worker/analytics.ts` — first-party analytics: HMAC visitor IDs (monthly random salt), daily aggregates, admin stats
   - `migrations/0001_initial.sql` — D1 schema for Better Auth tables + `saved_games`
+  - `migrations/0002_analytics.sql` — D1 schema for analytics (`analytics_salts`, `visitor_days`, `view_days`)
   - `src/engine/` — UCI protocol parser, serialized `UciEngine` client (transport-agnostic), Web Worker singleton
   - `src/chess/review.ts` — pure review maths: score → White eval, win probability, accuracy, move classification
     (book/brilliant/great heuristics, sacrifice + MultiPV-2 detection), `findKeyMoments`, cached analyzer (keyed by
@@ -142,8 +146,27 @@ npx wrangler d1 create chesstatic-db
 # copy the printed database_id into wrangler.jsonc (replaces the all-zero placeholder)
 npm run db:migrate:remote
 npx wrangler secret put BETTER_AUTH_SECRET   # e.g. output of: openssl rand -base64 32
+npx wrangler secret put STATS_TOKEN          # protects GET /api/stats (e.g. openssl rand -hex 24)
 npm run deploy                               # builds dist/ and runs wrangler deploy
 ```
+
+### Registrations & unique visitors
+
+- Every production page load sends one `POST /api/track` ping. The Worker stores no cookies and no raw IPs: a visitor
+  is an HMAC of IP + User-Agent using a random salt that rotates monthly (`analytics_salts`), deduplicated per UTC day
+  (`visitor_days`); page views are aggregated per day (`view_days`). Bots, prefetches, cross-site pings, Do Not Track
+  and Global Privacy Control are skipped. Unique visitors are exact within a month and approximate across months.
+- Registrations come straight from Better Auth's `"user"` table.
+- View both from the admin endpoint (no UI ships the token):
+
+```bash
+curl -s "https://chesstatic.mohar7.workers.dev/api/stats" -H "Authorization: Bearer $STATS_TOKEN" | jq
+# or: curl -s "https://chesstatic.mohar7.workers.dev/api/stats?key=$STATS_TOKEN"
+```
+
+  The JSON includes `registrations` (total, today, 7/30-day, daily, recent names) and `visitors` (all-time, today,
+  7/30-day, and a combined daily series with page views, unique visitors and registrations).
+- Without `STATS_TOKEN`, `/api/stats` returns 503; data still accumulates in D1.
 
 - `wrangler.jsonc` sets `assets.directory = "./dist"`, SPA fallback, and `run_worker_first: ["/api/*"]` so API routes
   hit the Worker while static files are served directly.
@@ -176,7 +199,7 @@ the Worker API. Netlify/GitHub Pages would need the Vite `base` adjusted if host
 |---|---|---|
 | Pages | unlimited static requests, 100 GB bandwidth/mo | static SPA |
 | Workers | 100k requests/day | API |
-| D1 | 5M reads + 100k writes/day, 5 GB | accounts, games |
+| D1 | 5M reads + 100k writes/day, 5 GB | accounts, games, analytics |
 | Durable Objects (SQLite) | 100k requests + 13k GB-s/day | realtime games (~300 games/day) |
 | R2 | 10 GB storage | avatars, PGN archives |
 

@@ -1,7 +1,8 @@
 import { Hono, type Context } from "hono";
+import { buildStats, checkStatsToken, recordVisit } from "./analytics";
 import { createAuth, type AuthEnv } from "./auth";
 
-type Bindings = AuthEnv & { ASSETS: Fetcher };
+type Bindings = AuthEnv & { ASSETS: Fetcher; STATS_TOKEN?: string };
 type AppContext = Context<{ Bindings: Bindings }>;
 
 type SavedRow = {
@@ -102,6 +103,25 @@ function userJson(user: {
 }
 
 app.get("/api/health", (c) => c.json({ ok: true }));
+
+// ---- First-party analytics (cookieless page-view ping + admin stats) ----
+app.post("/api/track", async (c) => {
+  try {
+    await recordVisit(c.env, c.req.raw);
+  } catch (error) {
+    console.error("analytics error", error);
+  }
+  return c.body(null, 204);
+});
+
+app.get("/api/stats", async (c) => {
+  const expected = c.env.STATS_TOKEN?.trim();
+  if (!expected) return c.json({ error: "STATS_TOKEN is not configured on this Worker" }, 503);
+  if (!checkStatsToken(expected, c.req.raw)) {
+    return c.json({ error: "Unauthorized" }, 401, { "www-authenticate": "Bearer" });
+  }
+  return c.json(await buildStats(c.env));
+});
 
 // ---- Better Auth (email + password, sessions, profile update) ----
 app.on(["GET", "POST"], "/api/auth/*", (c) => authFor(c).handler(c.req.raw));
