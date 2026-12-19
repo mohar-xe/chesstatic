@@ -9,6 +9,8 @@ export type GameStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw' | 'resig
 export type PlayerColor = 'w' | 'b';
 export type Orientation = 'white' | 'black';
 export type BotEngineKind = 'stockfish' | 'maia';
+/** Professional: no takebacks. Friendly: takebacks (undo) allowed. */
+export type GameMode = 'professional' | 'friendly';
 
 export type GameConfig = {
   botEnabled: boolean;
@@ -19,6 +21,7 @@ export type GameConfig = {
   botEngine: BotEngineKind;
   /** Selected Maia bot id when botEngine === 'maia'. */
   maiaBotId: string | null;
+  gameMode: GameMode;
 };
 
 export type GameSnapshot = {
@@ -39,6 +42,7 @@ const DEFAULT_CONFIG: GameConfig = {
   botSkill: 3,
   botEngine: 'stockfish',
   maiaBotId: 'chesstatic-800',
+  gameMode: 'professional',
 };
 
 function statusOf(chess: Chess): Pick<GameSnapshot, 'status' | 'result' | 'resultReason'> {
@@ -129,6 +133,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
   );
 
   const undo = useCallback(() => {
+    if (config.gameMode !== 'friendly') return;
     const chess = chessRef.current;
     if (chess.history().length === 0) return;
     abandon();
@@ -137,7 +142,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
       chess.undo();
     }
     setSnapshot(snapshotOf(chess));
-  }, [abandon, config.botEnabled, config.playerColor]);
+  }, [abandon, config.botEnabled, config.gameMode, config.playerColor]);
 
   const resign = useCallback(() => {
     const chess = chessRef.current;

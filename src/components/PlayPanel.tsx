@@ -4,7 +4,7 @@ import { MoveList } from './MoveList';
 import { DemoBoard } from './DemoBoard';
 import { MiniPiece } from './pieces';
 import { formatRelativeDate } from './classification';
-import { useChessGame, type BotEngineKind, type PlayerColor } from '../hooks/useChessGame';
+import { useChessGame, type BotEngineKind, type GameMode, type PlayerColor } from '../hooks/useChessGame';
 import { importPlayedMoves, type GameImport } from '../chess/game';
 import { useEngineStatus } from '../engine/client';
 import {
@@ -118,6 +118,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [colorPref, setColorPref] = useState<'w' | 'b' | 'random'>('w');
   const [skill, setSkill] = useState(3);
+  const [gameMode, setGameMode] = useState<GameMode>('professional');
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const maia = useMaiaState();
   const [copied, setCopied] = useState(false);
@@ -209,12 +210,13 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
       botSkill: skill,
       botEngine: selectedOption.engine,
       maiaBotId: selectedOption.maiaBotId,
+      gameMode,
     });
     setStage('game');
   };
 
   const startLocalGame = () => {
-    game.newGame({ botEnabled: false, playerColor: 'w' });
+    game.newGame({ botEnabled: false, playerColor: 'w', gameMode: 'friendly' });
     setStage('game');
   };
 
@@ -226,6 +228,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
       botSkill: config.botSkill,
       botEngine: config.botEngine,
       maiaBotId: config.maiaBotId,
+      gameMode: config.gameMode,
     });
   };
 
@@ -568,6 +571,32 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
             <div className="divider" />
 
             <div className="field-stack">
+              <span className="field-label">Game mode</span>
+              <div className="segmented segmented-small" role="group" aria-label="Game mode">
+                {(
+                  [
+                    ['professional', 'Professional'],
+                    ['friendly', 'Friendly'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`ripple${gameMode === value ? ' active' : ''}`}
+                    onClick={() => setGameMode(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="hint game-mode-hint">
+                {gameMode === 'friendly'
+                  ? 'Takebacks allowed — undo your move and the bot’s reply.'
+                  : 'No takebacks — undo is disabled.'}
+              </p>
+            </div>
+
+            <div className="field-stack">
               <span className="field-label">Your color</span>
               <div className="segmented segmented-small" role="group" aria-label="Your color">
                 {(
@@ -696,6 +725,8 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
               {config.botEnabled
                 ? `You play ${config.playerColor === 'w' ? 'White' : 'Black'}`
                 : 'White moves first'}
+              {' · '}
+              {config.gameMode === 'friendly' ? 'Friendly · takebacks on' : 'Professional'}
             </p>
           </div>
           <button type="button" className="btn-filled ripple" onClick={rematch}>
@@ -746,7 +777,10 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
               type="button"
               className="btn-tonal ripple"
               onClick={game.undo}
-              disabled={snapshot.moves.length === 0}
+              disabled={snapshot.moves.length === 0 || config.gameMode !== 'friendly'}
+              title={
+                config.gameMode === 'friendly' ? 'Take back your last move' : 'Undo is off in Professional mode'
+              }
             >
               <span className="msr" aria-hidden="true">
                 undo

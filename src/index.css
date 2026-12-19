@@ -2383,6 +2383,9 @@ i.seg.forced {
 .setup-card {
   margin-top: 16px;
 }
+.game-mode-hint {
+  margin-top: 0;
+}
 .setup-card .bot-model {
   margin-top: 10px;
 }
