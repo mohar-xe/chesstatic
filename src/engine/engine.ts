@@ -28,6 +28,8 @@ export interface SearchOptions {
   timeoutMs?: number;
   /** Called with partial results while the engine is thinking. */
   onUpdate?: (partial: SearchResult) => void;
+  /** Abort this search (stops the engine; the promise rejects). */
+  signal?: AbortSignal;
 }
 
 type Waiter = {
@@ -43,7 +45,18 @@ type ActiveSearch = {
   resolve: (result: SearchResult) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+  aborted?: boolean;
+  signal?: AbortSignal;
+  onAbort?: () => void;
 };
+
+function detachAbort(active: ActiveSearch): void {
+  if (active.signal && active.onAbort) {
+    active.signal.removeEventListener('abort', active.onAbort);
+  }
+  active.signal = undefined;
+  active.onAbort = undefined;
+}
 
 function snapshot(lines: Map<number, PvLine>): SearchResult {
   const sorted = [...lines.values()].sort((a, b) => a.multipv - b.multipv);
@@ -134,6 +147,11 @@ export class UciEngine {
     if (best) {
       clearTimeout(active.timer);
       this.activeSearch = null;
+      detachAbort(active);
+      if (active.aborted) {
+        active.reject(new Error('Search aborted'));
+        return;
+      }
       active.resolve({
         bestMove: best.bestMove,
         ponder: best.ponder,
@@ -161,7 +179,10 @@ export class UciEngine {
    * Calls are queued; the returned promise settles even if a prior search fails.
    */
   search(fen: string, opts: SearchOptions = {}): Promise<SearchResult> {
-    const run = () => this.runSearch(fen, opts);
+    const run = () => {
+      if (opts.signal?.aborted) throw new Error('Search aborted');
+      return this.runSearch(fen, opts);
+    };
     const result = this.queue.then(run, run);
     this.queue = result.then(
       () => undefined,
@@ -173,6 +194,7 @@ export class UciEngine {
   private async runSearch(fen: string, opts: SearchOptions): Promise<SearchResult> {
     await this.ready;
     if (this.disposed) throw new Error('Engine has been disposed.');
+    if (opts.signal?.aborted) throw new Error('Search aborted');
 
     const skill = opts.skill ?? 20;
     const multipv = opts.multipv ?? 1;
@@ -195,18 +217,37 @@ export class UciEngine {
     return new Promise<SearchResult>((resolve, reject) => {
       const timer = setTimeout(() => {
         if (this.activeSearch?.timer !== timer) return;
+        const active = this.activeSearch;
         this.activeSearch = null;
+        if (active) detachAbort(active);
         this.transport.send('stop');
         reject(new Error('Engine search timed out.'));
       }, timeoutMs);
 
-      this.activeSearch = {
+      const active: ActiveSearch = {
         lines: new Map(),
         onUpdate: opts.onUpdate,
         resolve,
         reject,
         timer,
       };
+      const signal = opts.signal;
+      if (signal) {
+        active.signal = signal;
+        active.onAbort = () => {
+          if (this.activeSearch !== active || active.aborted) return;
+          active.aborted = true;
+          this.transport.send('stop');
+        };
+        if (signal.aborted) {
+          clearTimeout(timer);
+          this.activeSearch = null;
+          reject(new Error('Search aborted'));
+          return;
+        }
+        signal.addEventListener('abort', active.onAbort, { once: true });
+      }
+      this.activeSearch = active;
       this.transport.send(`position fen ${fen}`);
       this.transport.send(`go ${limit}`);
     });

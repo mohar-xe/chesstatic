@@ -393,6 +393,7 @@ export function createEngineAnalyzer(
   engine: Pick<UciEngine, 'search'>,
   depth: number,
   cache: Map<string, PositionAnalysis> = new Map(),
+  signal?: AbortSignal,
 ): (fen: string) => Promise<PositionAnalysis> {
   return async (fen) => {
     const terminal = evaluateTerminalFen(fen);
@@ -403,7 +404,7 @@ export function createEngineAnalyzer(
     if (cached) return cached;
     const turn = fenTurn(fen);
     // MultiPV 2 gives the engine's second choice as a yardstick for "Great".
-    const result = await engine.search(fen, { depth, multipv: 2, skill: 20, timeoutMs: 120_000 });
+    const result = await engine.search(fen, { depth, multipv: 2, skill: 20, timeoutMs: 120_000, signal });
     const top = result.lines[0];
     const second = result.lines[1];
     const alt =

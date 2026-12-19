@@ -135,6 +135,8 @@ export function ReviewPanel({ job, user }: Props) {
   const [selectedPly, setSelectedPly] = useState(-1);
   const [variation, setVariation] = useState<VariationMove[]>([]);
   const [variationBase, setVariationBase] = useState(-1);
+  const [variationAnalysis, setVariationAnalysis] = useState<PositionAnalysis | null>(null);
+  const [variationLoading, setVariationLoading] = useState(false);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [history, setHistory] = useState<ReviewHistoryEntry[]>(() => loadReviewHistory());
   const [playing, setPlaying] = useState(false);
@@ -388,13 +390,64 @@ export function ReviewPanel({ job, user }: Props) {
     return partialEvals;
   }, [summary, partialEvals]);
 
-  const barEval = !variationActive && positionIndex >= 0 ? graphEvals[positionIndex] ?? null : null;
+  const barEval = variationActive
+    ? variationAnalysis?.eval ?? null
+    : positionIndex >= 0
+      ? graphEvals[positionIndex] ?? null
+      : null;
 
   const lastMove = run && viewPly >= 0 ? { from: run.moves[viewPly].from, to: run.moves[viewPly].to } : null;
   const boardLastMove = variationLast ? { from: variationLast.from, to: variationLast.to } : lastMove;
 
+  // Evaluate the current variation position with the same depth as the review.
+  useEffect(() => {
+    if (!variationActive || phase !== 'done') {
+      setVariationAnalysis(null);
+      setVariationLoading(false);
+      return;
+    }
+    const key = `${runningDepth}|${boardFen}`;
+    const cached = cache.get(key);
+    if (cached) {
+      setVariationAnalysis(cached);
+      setVariationLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    let active = true;
+    setVariationLoading(true);
+    setVariationAnalysis(null);
+    const analyzer = createEngineAnalyzer(getEngine(), runningDepth, cache, controller.signal);
+    analyzer(boardFen)
+      .then((result) => {
+        if (!active) return;
+        setVariationAnalysis(result);
+        setVariationLoading(false);
+        saveAnalysisCache(cache);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        if (error instanceof Error && error.message === 'Search aborted') return;
+        setVariationLoading(false);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [variationActive, phase, boardFen, runningDepth, cache]);
+
   const arrows = useMemo<Arrow[]>(() => {
-    if (variationActive || !summary || viewPly < 0) return [];
+    if (variationActive) {
+      if (!variationAnalysis?.bestMove || variationAnalysis.bestMove.length < 4) return [];
+      return [
+        {
+          startSquare: variationAnalysis.bestMove.slice(0, 2),
+          endSquare: variationAnalysis.bestMove.slice(2, 4),
+          color: CLASSIFICATION_META.best.color,
+        },
+      ];
+    }
+    if (!summary || viewPly < 0) return [];
     const reviewed = summary.moves[viewPly];
     if (!reviewed) return [];
     const result: Arrow[] = [];
@@ -413,7 +466,7 @@ export function ReviewPanel({ job, user }: Props) {
       });
     }
     return result;
-  }, [summary, viewPly, variationActive]);
+  }, [summary, viewPly, variationActive, variationAnalysis]);
 
   const keyMoments = useMemo(() => (summary ? findKeyMoments(summary, 3) : []), [summary]);
 
@@ -425,7 +478,8 @@ export function ReviewPanel({ job, user }: Props) {
   const undoVariation = useCallback(() => {
     if (variation.length <= 1) setVariationBase(-1);
     setVariation((current) => current.slice(0, -1));
-  }, [variation.length]);
+    saveAnalysisCache(cache);
+  }, [variation.length, cache]);
 
   // Free exploration: move any legal piece from the displayed position to
   // start a variation branch. The reviewed main line is never changed.
@@ -449,6 +503,11 @@ export function ReviewPanel({ job, user }: Props) {
     },
     [boardFen, phase, run, variation.length, viewPly],
   );
+
+  const variationPvSan = useMemo(() => {
+    if (!variationActive || !variationAnalysis) return [];
+    return pvToSan(boardFen, variationAnalysis.pv, 6);
+  }, [variationActive, variationAnalysis, boardFen]);
 
   const variationLine = useMemo(() => {
     if (variation.length === 0) return [];
@@ -737,6 +796,45 @@ export function ReviewPanel({ job, user }: Props) {
                   {text}
                 </span>
               ))}
+            </div>
+            <div className="pv variation-pv">
+              <div className="pv-label">
+                <span className="msr" aria-hidden="true">
+                  route
+                </span>
+                Engine line
+                {variationLoading && <span className="spinner" aria-hidden="true" />}
+              </div>
+              {variationAnalysis ? (
+                <>
+                  <div className="variation-eval">
+                    <b>{evalLabel(variationAnalysis.eval)}</b>
+                    <span>
+                      {' · '}
+                      {variationAnalysis.bestMove
+                        ? (uciToSan(boardFen, variationAnalysis.bestMove) ?? variationAnalysis.bestMove)
+                        : 'End of line'}
+                    </span>
+                  </div>
+                  {variationPvSan.length > 0 && (
+                    <div className="pv-chips">
+                      {variationPvSan.map((san, index) => (
+                        <span key={`${index}-${san}`} className={`pv-chip${index === 0 ? ' head' : ''}`}>
+                          {san}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <p className="muted small">
+                  {variationLoading
+                    ? `Analyzing at depth ${runningDepth}…`
+                    : phase === 'done'
+                      ? 'No engine line for this position.'
+                      : 'Finish the review to evaluate variations.'}
+                </p>
+              )}
             </div>
             <p className="hint">Move pieces on the board to explore. These moves do not change the review.</p>
           </div>

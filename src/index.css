@@ -2402,6 +2402,21 @@ i.seg.forced {
 .variation-card .hint {
   margin-top: 8px;
 }
+.variation-pv {
+  margin-top: 10px;
+}
+.variation-pv .pv-label .spinner {
+  margin-left: auto;
+}
+.variation-eval {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: var(--on-variant);
+}
+.variation-eval b {
+  color: var(--on-surface);
+  font-family: "Roboto Mono", monospace;
+}
 
 .settings-dialog {
   width: min(460px, 100%);
