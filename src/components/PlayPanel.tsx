@@ -186,10 +186,15 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
     setStage('menu');
   };
 
-  const leaveToMenu = () => {
-    game.abandon();
-    setStage('menu');
+  const leaveGame = () => {
+    if (snapshot.status !== 'playing') {
+      game.abandon();
+      setStage('menu');
+      return;
+    }
+    setLeaveOpen(true);
   };
+
 
   const selectBot = (option: BotOption) => {
     setSelectedKey(option.key);
@@ -682,7 +687,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
             <button
               type="button"
               className="icon-btn ripple compact"
-              onClick={leaveToMenu}
+              onClick={leaveGame}
               aria-label="Back to play menu"
               title="Play menu"
             >
@@ -909,7 +914,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
             </button>
           </div>
           <p>
-            Your game is still in progress. Going to the home screen will resign the game.
+            Your game is still in progress. Leaving will stop the bot and resign the game.
           </p>
           <div className="dialog-actions">
             <button type="button" className="btn-text ripple" onClick={() => setLeaveOpen(false)}>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Chess } from 'chess.js';
 import type { Arrow } from 'react-chessboard';
 import { BoardArea } from './BoardArea';
 import { SquareBadge } from './SquareBadge';
@@ -53,6 +54,13 @@ type Props = {
 };
 
 type Phase = 'idle' | 'analyzing' | 'done';
+
+type VariationMove = {
+  san: string;
+  from: string;
+  to: string;
+  fen: string;
+};
 
 type StartOptions = {
   /** PGN to save with the history entry. Defaults to a PGN built from the run. */
@@ -125,6 +133,8 @@ export function ReviewPanel({ job, user }: Props) {
   const [partialEvals, setPartialEvals] = useState<(WhiteEval | null)[]>([]);
   const [summary, setSummary] = useState<ReviewSummary | null>(null);
   const [selectedPly, setSelectedPly] = useState(-1);
+  const [variation, setVariation] = useState<VariationMove[]>([]);
+  const [variationBase, setVariationBase] = useState(-1);
   const [orientation, setOrientation] = useState<'white' | 'black'>('white');
   const [history, setHistory] = useState<ReviewHistoryEntry[]>(() => loadReviewHistory());
   const [playing, setPlaying] = useState(false);
@@ -206,6 +216,8 @@ export function ReviewPanel({ job, user }: Props) {
       setLabel(nextLabel);
       setPhase('analyzing');
       setSelectedPly(-1);
+      setVariation([]);
+      setVariationBase(-1);
       setPartialEvals(new Array(nextRun.fens.length).fill(null));
       setProgress({ done: 0, total: nextRun.fens.length });
 
@@ -278,6 +290,8 @@ export function ReviewPanel({ job, user }: Props) {
     getEngine().stop();
     setPlaying(false);
     setSummary(null);
+    setVariation([]);
+    setVariationBase(-1);
     setPhase('idle');
   };
 
@@ -352,6 +366,8 @@ export function ReviewPanel({ job, user }: Props) {
     setRun(null);
     setPartialEvals([]);
     setSelectedPly(-1);
+    setVariation([]);
+    setVariationBase(-1);
     setError(null);
     setDialogOpen(false);
     setPhase('idle');
@@ -363,18 +379,22 @@ export function ReviewPanel({ job, user }: Props) {
   const displayFen = fens && fens.length > 0 ? fens[viewPly + 1] ?? fens[0] ?? START_FEN : START_FEN;
   const positionIndex = fens && fens.length > 0 ? viewPly + 1 : -1;
   const canNav = Boolean(run) && phase !== 'idle';
+  const variationActive = variation.length > 0;
+  const variationLast = variationActive ? variation[variation.length - 1] : null;
+  const boardFen = variationLast ? variationLast.fen : displayFen;
 
   const graphEvals = useMemo<(WhiteEval | null)[]>(() => {
     if (summary) return summary.positions.map((position) => position.eval);
     return partialEvals;
   }, [summary, partialEvals]);
 
-  const barEval = positionIndex >= 0 ? graphEvals[positionIndex] ?? null : null;
+  const barEval = !variationActive && positionIndex >= 0 ? graphEvals[positionIndex] ?? null : null;
 
   const lastMove = run && viewPly >= 0 ? { from: run.moves[viewPly].from, to: run.moves[viewPly].to } : null;
+  const boardLastMove = variationLast ? { from: variationLast.from, to: variationLast.to } : lastMove;
 
   const arrows = useMemo<Arrow[]>(() => {
-    if (!summary || viewPly < 0) return [];
+    if (variationActive || !summary || viewPly < 0) return [];
     const reviewed = summary.moves[viewPly];
     if (!reviewed) return [];
     const result: Arrow[] = [];
@@ -393,14 +413,61 @@ export function ReviewPanel({ job, user }: Props) {
       });
     }
     return result;
-  }, [summary, viewPly]);
+  }, [summary, viewPly, variationActive]);
 
   const keyMoments = useMemo(() => (summary ? findKeyMoments(summary, 3) : []), [summary]);
 
-  const goPly = useCallback((next: number | ((current: number) => number)) => {
-    setPlaying(false);
-    setSelectedPly(next);
+  const clearVariation = useCallback(() => {
+    setVariation([]);
+    setVariationBase(-1);
   }, []);
+
+  const undoVariation = useCallback(() => {
+    if (variation.length <= 1) setVariationBase(-1);
+    setVariation((current) => current.slice(0, -1));
+  }, [variation.length]);
+
+  // Free exploration: move any legal piece from the displayed position to
+  // start a variation branch. The reviewed main line is never changed.
+  const handleBoardMove = useCallback(
+    (from: string, to: string, promotion?: string): boolean => {
+      if (!run || phase === 'idle') return false;
+      try {
+        const chess = new Chess(boardFen);
+        const move = chess.move({ from, to, promotion: promotion ?? 'q' });
+        if (!move) return false;
+        setPlaying(false);
+        if (variation.length === 0) setVariationBase(viewPly);
+        setVariation((current) => [
+          ...current,
+          { san: move.san, from: move.from, to: move.to, fen: chess.fen() },
+        ]);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [boardFen, phase, run, variation.length, viewPly],
+  );
+
+  const variationLine = useMemo(() => {
+    if (variation.length === 0) return [];
+    return variation.map((move, index) => {
+      const ply = variationBase + 1 + index;
+      const prefix = ply % 2 === 0 ? `${Math.floor(ply / 2) + 1}.` : index === 0 ? `${Math.floor(ply / 2) + 1}...` : '';
+      return `${prefix ? `${prefix} ` : ''}${move.san}`;
+    });
+  }, [variation, variationBase]);
+
+  const goPly = useCallback(
+    (next: number | ((current: number) => number)) => {
+      setPlaying(false);
+      setVariation([]);
+      setVariationBase(-1);
+      setSelectedPly(next);
+    },
+    [],
+  );
 
   const flipBoard = useCallback(() => {
     setPlaying(false);
@@ -413,6 +480,8 @@ export function ReviewPanel({ job, user }: Props) {
       setPlaying(false);
       return;
     }
+    setVariation([]);
+    setVariationBase(-1);
     if (selectedPly >= totalMoves - 1) setSelectedPly(-1);
     setPlaying(true);
   }, [run, phase, totalMoves, playing, selectedPly]);
@@ -472,6 +541,7 @@ export function ReviewPanel({ job, user }: Props) {
 
   const moveIndicator = (() => {
     if (!run) return 'No game loaded';
+    if (variationActive && variationLast) return `Variation · ${variationLast.san}`;
     if (viewPly < 0) return 'Starting position';
     const move = run.moves[viewPly];
     return `${moveNumber(viewPly)} ${move.san}`;
@@ -479,6 +549,11 @@ export function ReviewPanel({ job, user }: Props) {
 
   const moveSub = (() => {
     if (!run || totalMoves === 0) return phase === 'analyzing' ? 'Loading…' : 'Open a game to begin';
+    if (variationActive) {
+      return variationBase < 0
+        ? 'Exploring from the starting position'
+        : `Exploring from ${moveNumber(variationBase)} ${run.moves[variationBase]?.san ?? ''}`;
+    }
     if (viewPly < 0) {
       return `${Math.ceil(totalMoves / 2)} move${Math.ceil(totalMoves / 2) === 1 ? '' : 's'} · starting position`;
     }
@@ -486,7 +561,7 @@ export function ReviewPanel({ job, user }: Props) {
     return `Move ${Math.floor(viewPly / 2) + 1} of ${Math.ceil(totalMoves / 2)} · ${color}`;
   })();
 
-  const reviewedMove = summary && viewPly >= 0 ? summary.moves[viewPly] : null;
+  const reviewedMove = !variationActive && summary && viewPly >= 0 ? summary.moves[viewPly] : null;
   const graphVisible = Boolean(run) && phase !== 'idle' && (fens?.length ?? 0) > 1;
   const progressPct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
 
@@ -535,10 +610,12 @@ export function ReviewPanel({ job, user }: Props) {
             <EvalBar evaluation={barEval} orientation={orientation} />
             <div className="board-wrap">
               <BoardArea
-                fen={displayFen}
+                fen={boardFen}
                 orientation={orientation}
-                lastMove={lastMove}
-                lastMoveSan={run && viewPly >= 0 ? run.moves[viewPly]?.san : undefined}
+                interactive={Boolean(run) && phase !== 'idle'}
+                onMove={handleBoardMove}
+                lastMove={boardLastMove}
+                lastMoveSan={!variationActive && run && viewPly >= 0 ? run.moves[viewPly]?.san : undefined}
                 lastMovePly={viewPly}
                 arrows={arrows}
               />
@@ -628,6 +705,42 @@ export function ReviewPanel({ job, user }: Props) {
             </span>
           </button>
         </div>
+
+        {variationActive && (
+          <div className="card variation-card">
+            <div className="card-head">
+              <span className="card-title">
+                <span className="msr" aria-hidden="true">
+                  route
+                </span>
+                Variation
+              </span>
+              <div className="spacer" />
+              <button
+                type="button"
+                className="icon-btn ripple compact"
+                onClick={undoVariation}
+                aria-label="Undo variation move"
+                title="Undo variation move"
+              >
+                <span className="msr" aria-hidden="true">
+                  undo
+                </span>
+              </button>
+              <button type="button" className="btn-text ripple" onClick={clearVariation}>
+                Back to game
+              </button>
+            </div>
+            <div className="pv-chips">
+              {variationLine.map((text, index) => (
+                <span key={`${index}-${text}`} className={`pv-chip${index === 0 ? ' head' : ''}`}>
+                  {text}
+                </span>
+              ))}
+            </div>
+            <p className="hint">Move pieces on the board to explore. These moves do not change the review.</p>
+          </div>
+        )}
 
         {graphVisible && (
           <div className="card graph-card">
@@ -824,7 +937,12 @@ export function ReviewPanel({ job, user }: Props) {
                     <ClassificationGlyph classification={reviewedMove.classification} />
                   </span>
                 )}
-                {reviewedMove ? (
+                {variationActive ? (
+                  <p className="detail-empty muted small">
+                    Exploring a variation. Moves on the board are not part of the reviewed game — press
+                    “Back to game” to return to the main line.
+                  </p>
+                ) : reviewedMove ? (
                   <>
                     <div className="detail-head">
                       <span className="detail-san">

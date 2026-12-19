@@ -2396,9 +2396,13 @@ i.seg.forced {
   margin-top: 8px;
 }
 
-/* ============================================================
-   SETTINGS DIALOG
-   ============================================================ */
+.variation-card .pv-chips {
+  margin-bottom: 2px;
+}
+.variation-card .hint {
+  margin-top: 8px;
+}
+
 .settings-dialog {
   width: min(460px, 100%);
 }
