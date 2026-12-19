@@ -12,7 +12,7 @@ import {
   probeMaiaCache,
   useMaiaState,
 } from '../bots/maia/client';
-import { MAIA_BOTS, getMaiaBot } from '../bots/registry';
+import { MAIA_BOTS, botRatingLabel, getMaiaBot } from '../bots/registry';
 import type { AppUser } from '../lib/authClient';
 import { deleteCloudGame, fetchSavedGames, saveCloudGame, type SavedGame } from '../lib/cloud';
 import { snack } from '../lib/toast';
@@ -26,6 +26,51 @@ const BOT_LEVELS = [
   { label: 'Master', skill: 18 },
   { label: 'Full strength', skill: 20 },
 ];
+
+type Stage = 'menu' | 'bots' | 'game';
+
+type BotOption = {
+  key: string;
+  engine: BotEngineKind;
+  maiaBotId: string | null;
+  name: string;
+  title?: string;
+  meta: string;
+  rating: string;
+  description: string;
+  icon: string;
+  friendsGames?: number;
+};
+
+const BOT_OPTIONS: readonly BotOption[] = [
+  ...MAIA_BOTS.map((bot) => ({
+    key: `maia:${bot.id}`,
+    engine: 'maia' as const,
+    maiaBotId: bot.id,
+    name: bot.name,
+    title: bot.title,
+    meta: bot.kind === 'friend' ? 'Friend bot' : 'House bot',
+    rating: botRatingLabel(bot),
+    description: bot.description,
+    icon: 'smart_toy',
+    friendsGames: bot.games,
+  })),
+  {
+    key: 'stockfish',
+    engine: 'stockfish',
+    maiaBotId: null,
+    name: 'Stockfish 17.1 Lite',
+    meta: 'Engine',
+    rating: '7 levels',
+    description:
+      'The strong open-source engine running in your browser. Pick a strength level in the next step.',
+    icon: 'memory',
+  },
+];
+
+function findOption(key: string | null): BotOption | null {
+  return BOT_OPTIONS.find((option) => option.key === key) ?? null;
+}
 
 type Props = {
   user: AppUser | null;
@@ -64,13 +109,11 @@ function PlayerStrip({ side, name, tag, tagClass, sub, status, active }: StripPr
 export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
   const game = useChessGame();
   const engineStatus = useEngineStatus();
-  const [botEnabled, setBotEnabled] = useState(true);
+  const [stage, setStage] = useState<Stage>('menu');
   const [colorPref, setColorPref] = useState<'w' | 'b' | 'random'>('w');
   const [skill, setSkill] = useState(3);
-  const [botEngine, setBotEngine] = useState<BotEngineKind>('stockfish');
-  const [maiaBotId, setMaiaBotId] = useState<string>(MAIA_BOTS[0]!.id);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const maia = useMaiaState();
-  const selectedMaiaBot = getMaiaBot(maiaBotId);
   const [copied, setCopied] = useState(false);
   const [savedGames, setSavedGames] = useState<SavedGame[]>([]);
   const [savingGame, setSavingGame] = useState(false);
@@ -104,24 +147,57 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
 
   const { snapshot, config, thinking, orientation } = game;
   const gameOver = snapshot.status !== 'playing';
+  const selectedOption = findOption(selectedKey);
+  const activeMaiaBot = config.botEnabled && config.botEngine === 'maia' ? getMaiaBot(config.maiaBotId) : null;
 
-  const startGame = () => {
-    const playerColor: PlayerColor = colorPref === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : colorPref;
-    game.newGame({ botEnabled, playerColor, botSkill: skill, botEngine, maiaBotId });
+  const selectBot = (option: BotOption) => {
+    setSelectedKey(option.key);
+    if (option.engine === 'maia') {
+      // Start warming the shared model while the player sets up the game.
+      void ensureMaiaModel().catch(() => {
+        // The client store records the error and the game falls back to Stockfish.
+      });
+    }
   };
 
-  const handleBotChange = (value: string) => {
-    if (value === 'stockfish') {
-      setBotEngine('stockfish');
-      return;
-    }
-    const id = value.startsWith('maia:') ? value.slice('maia:'.length) : value;
-    setBotEngine('maia');
-    setMaiaBotId(id);
-    // Start warming the shared model while the player sets up the game.
-    void ensureMaiaModel().catch(() => {
-      // The client store records the error and the game falls back to Stockfish.
+  const startBotGame = () => {
+    if (!selectedOption) return;
+    const playerColor: PlayerColor = colorPref === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : colorPref;
+    game.newGame({
+      botEnabled: true,
+      playerColor,
+      botSkill: skill,
+      botEngine: selectedOption.engine,
+      maiaBotId: selectedOption.maiaBotId,
     });
+    setStage('game');
+  };
+
+  const startLocalGame = () => {
+    game.newGame({ botEnabled: false, playerColor: 'w' });
+    setStage('game');
+  };
+
+  const rematch = () => {
+    const playerColor: PlayerColor = config.botEnabled ? config.playerColor : 'w';
+    game.newGame({
+      botEnabled: config.botEnabled,
+      playerColor,
+      botSkill: config.botSkill,
+      botEngine: config.botEngine,
+      maiaBotId: config.maiaBotId,
+    });
+  };
+
+  const openBotPicker = () => {
+    setSelectedKey(
+      config.botEnabled
+        ? config.botEngine === 'maia'
+          ? `maia:${config.maiaBotId}`
+          : 'stockfish'
+        : null,
+    );
+    setStage('bots');
   };
 
   let statusText: string;
@@ -219,11 +295,13 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
       if (side === botSide) {
         if (config.botEngine === 'maia') {
           const bot = getMaiaBot(config.maiaBotId);
-          const sub = bot.games ? `~${bot.rating} Elo · ${bot.games} games` : `~${bot.rating} Elo`;
+          const rating = botRatingLabel(bot);
+          const sub = bot.games ? `${rating} · ${bot.games} games` : rating;
           return {
             side,
             name: bot.name,
-            tag: bot.tag,
+            tag: bot.title ?? bot.tag,
+            tagClass: bot.title ? 'gm' : undefined,
             sub,
             status: sideToMove
               ? thinking
@@ -265,10 +343,221 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
     };
   };
 
-  const selectedLoading =
-    botEnabled &&
-    (botEngine === 'stockfish' ? engineStatus === 'loading' : maia.status === 'loading');
   const maiaProgress = maia.total > 0 ? Math.min(100, (maia.loaded / maia.total) * 100) : 0;
+  const setupLoading =
+    selectedOption?.engine === 'stockfish' ? engineStatus === 'loading' : maia.status === 'loading';
+
+  if (stage === 'menu') {
+    return (
+      <div className="play-lobby">
+        <header className="lobby-head">
+          <h1 className="lobby-title">Play</h1>
+          <p className="lobby-sub">Choose how you want to play.</p>
+        </header>
+        <div className="lobby-grid">
+          <button type="button" className="card mode-card ripple" onClick={() => setStage('bots')}>
+            <span className="mode-icon" aria-hidden="true">
+              <span className="msr">smart_toy</span>
+            </span>
+            <span className="mode-body">
+              <span className="mode-name">Play vs Bots</span>
+              <span className="mode-desc">Play Stockfish or human-like bots at different ratings.</span>
+            </span>
+            <span className="msr mode-arrow" aria-hidden="true">
+              chevron_right
+            </span>
+          </button>
+          <button type="button" className="card mode-card ripple" onClick={startLocalGame}>
+            <span className="mode-icon" aria-hidden="true">
+              <span className="msr">sports_esports</span>
+            </span>
+            <span className="mode-body">
+              <span className="mode-name">Two players</span>
+              <span className="mode-desc">Pass and play with a friend on this device.</span>
+            </span>
+            <span className="msr mode-arrow" aria-hidden="true">
+              chevron_right
+            </span>
+          </button>
+          <button type="button" className="card mode-card is-soon" disabled aria-disabled="true">
+            <span className="mode-icon" aria-hidden="true">
+              <span className="msr">groups</span>
+            </span>
+            <span className="mode-body">
+              <span className="mode-name">
+                Multiplayer
+                <span className="tag soon">Coming soon</span>
+              </span>
+              <span className="mode-desc">Play a friend online in real time.</span>
+            </span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (stage === 'bots') {
+    return (
+      <div className="play-lobby">
+        <header className="lobby-head lobby-head-row">
+          <button
+            type="button"
+            className="icon-btn ripple"
+            onClick={() => setStage('menu')}
+            aria-label="Back to play menu"
+            title="Back"
+          >
+            <span className="msr" aria-hidden="true">
+              arrow_back
+            </span>
+          </button>
+          <div>
+            <h1 className="lobby-title">Choose your opponent</h1>
+            <p className="lobby-sub">Pick a bot, then choose your color.</p>
+          </div>
+        </header>
+
+        <div className="bot-grid">
+          {BOT_OPTIONS.map((option) => {
+            const selected = selectedKey === option.key;
+            return (
+              <button
+                key={option.key}
+                type="button"
+                className={`card bot-option ripple${selected ? ' selected' : ''}`}
+                onClick={() => selectBot(option)}
+                aria-pressed={selected}
+              >
+                <span className="bot-avatar" aria-hidden="true">
+                  <span className="msr">{option.icon}</span>
+                </span>
+                <span className="bot-option-body">
+                  <span className="bot-option-name">
+                    {option.title && <span className="tag gm">{option.title}</span>}
+                    {option.name}
+                  </span>
+                  <span className="bot-option-meta">
+                    {option.meta}
+                    {option.friendsGames ? ` · ${option.friendsGames} games` : ''}
+                  </span>
+                </span>
+                <span className="bot-option-rating">{option.rating}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {selectedOption && (
+          <div className="card setup-card">
+            <div className="card-head">
+              <span className="card-title">
+                {selectedOption.title && <span className="tag gm">{selectedOption.title}</span>}
+                {selectedOption.name}
+              </span>
+              <div className="spacer" />
+              {setupLoading && <span className="spinner" aria-hidden="true" />}
+              <span className="mini-chip">{selectedOption.rating}</span>
+            </div>
+            <p className="bot-desc">{selectedOption.description}</p>
+
+            {selectedOption.engine === 'maia' && (
+              <div className="bot-model">
+                {maia.status === 'loading' && (
+                  <>
+                    <div
+                      className="model-progress"
+                      role="progressbar"
+                      aria-label="Maia model download"
+                      aria-valuemin={0}
+                      aria-valuemax={maia.total || 1}
+                      aria-valuenow={maia.loaded}
+                    >
+                      <span style={{ width: `${maiaProgress}%` }} />
+                    </div>
+                    <span className="bot-status">
+                      Downloading model
+                      {maia.total > 0
+                        ? ` · ${formatBytes(maia.loaded)} / ${formatBytes(maia.total)}`
+                        : '…'}
+                    </span>
+                  </>
+                )}
+                {maia.status === 'ready' && (
+                  <p className="bot-status bot-status-ok">Model ready · runs locally in your browser</p>
+                )}
+                {maia.status === 'error' && (
+                  <p className="bot-status bot-status-error">
+                    Couldn’t load the model{maia.error ? ` (${maia.error})` : ''}. Moves fall back to
+                    Stockfish.
+                  </p>
+                )}
+                {maia.status === 'idle' && (
+                  <p className="bot-status">
+                    {maia.cached
+                      ? 'Model cached on this device.'
+                      : 'Model downloads now (~27 MB), once per browser.'}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {selectedOption.engine === 'stockfish' && engineStatus === 'loading' && (
+              <p className="hint">Loading engine (7 MB, first time only)…</p>
+            )}
+            {selectedOption.engine === 'stockfish' && engineStatus === 'error' && (
+              <p className="hint hint-error">
+                Engine failed to load. Check that /engine/stockfish-lite-single.js is reachable.
+              </p>
+            )}
+
+            <div className="divider" />
+
+            <div className="field-stack">
+              <span className="field-label">Your color</span>
+              <div className="segmented segmented-small" role="group" aria-label="Your color">
+                {(
+                  [
+                    ['w', 'White'],
+                    ['random', 'Random'],
+                    ['b', 'Black'],
+                  ] as const
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`ripple${colorPref === value ? ' active' : ''}`}
+                    onClick={() => setColorPref(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {selectedOption.engine === 'stockfish' && (
+              <label className="field-stack">
+                <span className="field-label">Engine strength</span>
+                <select value={skill} onChange={(event) => setSkill(Number(event.target.value))}>
+                  {BOT_LEVELS.map((level) => (
+                    <option key={level.skill} value={level.skill}>
+                      {level.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <button type="button" className="btn-filled ripple" onClick={startBotGame}>
+              <span className="msr" aria-hidden="true">
+                sports_esports
+              </span>
+              Play
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="play-layout">
@@ -305,143 +594,70 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
       <aside className="review-col" aria-label="Game controls">
         <div className="card newgame-card">
           <div className="card-head">
-            <span className="card-title">New game</span>
-            <div className="spacer" />
-            {selectedLoading && <span className="spinner" aria-hidden="true" />}
-          </div>
-          <div className="segmented" role="group" aria-label="Opponent">
-            <button type="button" className={`ripple${botEnabled ? ' active' : ''}`} onClick={() => setBotEnabled(true)}>
-              Play vs bot
-            </button>
             <button
               type="button"
-              className={`ripple${!botEnabled ? ' active' : ''}`}
-              onClick={() => setBotEnabled(false)}
+              className="icon-btn ripple compact"
+              onClick={() => setStage('menu')}
+              aria-label="Back to play menu"
+              title="Play menu"
             >
-              Two players
+              <span className="msr" aria-hidden="true">
+                arrow_back
+              </span>
             </button>
+            <span className="card-title">Game</span>
+            <div className="spacer" />
+            {config.botEnabled && config.botEngine === 'maia' && maia.status === 'loading' && (
+              <span className="spinner" aria-hidden="true" />
+            )}
           </div>
-          {botEnabled && (
-            <>
-              <label className="field-stack">
-                <span className="field-label">Opponent</span>
-                <select
-                  value={botEngine === 'maia' ? `maia:${maiaBotId}` : 'stockfish'}
-                  onChange={(event) => handleBotChange(event.target.value)}
-                >
-                  <option value="stockfish">Stockfish 17.1 Lite</option>
-                  <optgroup label="Human-like Maia bots">
-                    {MAIA_BOTS.map((bot) => (
-                      <option key={bot.id} value={`maia:${bot.id}`}>
-                        {bot.name} · ~{bot.rating} Elo
-                      </option>
-                    ))}
-                  </optgroup>
-                </select>
-              </label>
-              {botEngine === 'maia' && (
-                <div className="bot-card">
-                  <div className="bot-card-head">
-                    <span className="msr" aria-hidden="true">
-                      smart_toy
+          <div className="bot-card">
+            <div className="bot-card-head">
+              {config.botEnabled ? (
+                config.botEngine === 'maia' && activeMaiaBot ? (
+                  <>
+                    <span className="bot-card-title">
+                      {activeMaiaBot.title && <span className="tag gm">{activeMaiaBot.title}</span>}
+                      {activeMaiaBot.name}
                     </span>
-                    <span className="bot-card-title">{selectedMaiaBot.name}</span>
                     <div className="spacer" />
-                    <span className="mini-chip">{selectedMaiaBot.tag}</span>
-                    <span className="mini-chip">~{selectedMaiaBot.rating} Elo</span>
-                  </div>
-                  <p className="bot-desc">{selectedMaiaBot.description}</p>
-                  {selectedMaiaBot.games ? (
-                    <p className="bot-meta">
-                      {selectedMaiaBot.games} rated Chess.com games used to fit the adapter
-                    </p>
-                  ) : null}
-                  {maia.status === 'loading' && (
-                    <div className="bot-model">
-                      <div
-                        className="model-progress"
-                        role="progressbar"
-                        aria-label="Maia model download"
-                        aria-valuemin={0}
-                        aria-valuemax={maia.total || 1}
-                        aria-valuenow={maia.loaded}
-                      >
-                        <span style={{ width: `${maiaProgress}%` }} />
-                      </div>
-                      <span className="bot-status">
-                        Downloading model
-                        {maia.total > 0
-                          ? ` · ${formatBytes(maia.loaded)} / ${formatBytes(maia.total)}`
-                          : '…'}
-                      </span>
-                    </div>
-                  )}
-                  {maia.status === 'ready' && (
-                    <p className="bot-status bot-status-ok">Model ready · runs locally in your browser</p>
-                  )}
-                  {maia.status === 'error' && (
-                    <p className="bot-status bot-status-error">
-                      Couldn’t load the model{maia.error ? ` (${maia.error})` : ''}. Moves fall back to
-                      Stockfish.
-                    </p>
-                  )}
-                  {maia.status === 'idle' && (
-                    <p className="bot-status">
-                      {maia.cached
-                        ? 'Model cached on this device.'
-                        : 'Model downloads now (~27 MB), once per browser.'}
-                    </p>
-                  )}
-                </div>
+                    <span className="mini-chip">{botRatingLabel(activeMaiaBot)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="bot-card-title">Stockfish 17.1 Lite</span>
+                    <div className="spacer" />
+                    <span className="mini-chip">
+                      {BOT_LEVELS.find((entry) => entry.skill === config.botSkill)?.label ?? 'Bot'}
+                    </span>
+                  </>
+                )
+              ) : (
+                <span className="bot-card-title">Two players on this device</span>
               )}
-              <div className="field-stack">
-                <span className="field-label">Your color</span>
-                <div className="segmented segmented-small" role="group" aria-label="Your color">
-                  {(
-                    [
-                      ['w', 'White'],
-                      ['random', 'Random'],
-                      ['b', 'Black'],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <button
-                      key={value}
-                      type="button"
-                      className={`ripple${colorPref === value ? ' active' : ''}`}
-                      onClick={() => setColorPref(value)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {botEngine === 'stockfish' && (
-                <label className="field-stack">
-                  <span className="field-label">Engine strength</span>
-                  <select value={skill} onChange={(event) => setSkill(Number(event.target.value))}>
-                    {BOT_LEVELS.map((level) => (
-                      <option key={level.skill} value={level.skill}>
-                        {level.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-            </>
-          )}
-          <button type="button" className="btn-filled ripple" onClick={startGame}>
+            </div>
+            <p className="bot-meta">
+              {config.botEnabled
+                ? `You play ${config.playerColor === 'w' ? 'White' : 'Black'}`
+                : 'White moves first'}
+            </p>
+          </div>
+          <button type="button" className="btn-filled ripple" onClick={rematch}>
             <span className="msr" aria-hidden="true">
               refresh
             </span>
-            New game
+            {config.botEnabled ? 'Rematch' : 'New game'}
           </button>
-          {botEnabled && botEngine === 'stockfish' && engineStatus === 'loading' && (
-            <p className="hint">Loading engine (7 MB, first time only)…</p>
+          {config.botEnabled && (
+            <button type="button" className="btn-tonal btn-block ripple change-bot" onClick={openBotPicker}>
+              <span className="msr" aria-hidden="true">
+                swap_horiz
+              </span>
+              Change opponent
+            </button>
           )}
-          {botEnabled && botEngine === 'stockfish' && engineStatus === 'error' && (
-            <p className="hint hint-error">
-              Engine failed to load. Check that /engine/stockfish-lite-single.js is reachable.
-            </p>
+          {config.botEnabled && config.botEngine === 'stockfish' && engineStatus === 'loading' && (
+            <p className="hint">Loading engine (7 MB, first time only)…</p>
           )}
         </div>
 

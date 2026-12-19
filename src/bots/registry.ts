@@ -7,7 +7,10 @@ export type MaiaBotInfo = {
   name: string;
   kind: MaiaBotKind;
   tag: string;
-  rating: number;
+  /** Optional title shown as a badge before the name, e.g. "GM". */
+  title?: string;
+  /** Rating shown in menus; "???" keeps it a mystery. */
+  rating: number | '???';
   description: string;
   /** JSON file under public/, containing the 128-float embedding + metadata. */
   file: string;
@@ -32,7 +35,8 @@ export const MAIA_BOTS: readonly MaiaBotInfo[] = [
     name: 'Rohit',
     kind: 'friend',
     tag: 'Friend bot',
-    rating: 475,
+    title: 'GM',
+    rating: '???',
     description:
       'Personal adapter fitted on Rohit’s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).',
     file: 'bots/rohit.json',
@@ -51,6 +55,11 @@ const adapterCache = new Map<string, MaiaBotAdapter>();
 
 export function getMaiaBot(id: string | null | undefined): MaiaBotInfo {
   return MAIA_BOTS.find((bot) => bot.id === id) ?? MAIA_BOTS[0]!;
+}
+
+/** Display label for a bot rating; "???" stays hidden. */
+export function botRatingLabel(bot: Pick<MaiaBotInfo, 'rating'>): string {
+  return bot.rating === '???' ? '???' : `~${bot.rating} Elo`;
 }
 
 export async function loadBotAdapter(bot: MaiaBotInfo): Promise<MaiaBotAdapter> {
