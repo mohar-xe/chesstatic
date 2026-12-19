@@ -77,6 +77,8 @@ type Props = {
   user: AppUser | null;
   onRequireAuth: () => void;
   onReview: (run: GameImport, label: string) => void;
+  /** Incremented by the topbar brand to request the home screen. */
+  homeRequest?: number;
 };
 
 type StripProps = {
@@ -109,10 +111,11 @@ function PlayerStrip({ side, name, tag, tagClass, sub, status, active, avatar, a
   );
 }
 
-export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
+export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Props) {
   const game = useChessGame();
   const engineStatus = useEngineStatus();
   const [stage, setStage] = useState<Stage>('menu');
+  const [leaveOpen, setLeaveOpen] = useState(false);
   const [colorPref, setColorPref] = useState<'w' | 'b' | 'random'>('w');
   const [skill, setSkill] = useState(3);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -121,6 +124,7 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
   const [savedGames, setSavedGames] = useState<SavedGame[]>([]);
   const [savingGame, setSavingGame] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const homeHandledRef = useRef(homeRequest);
   const userId = user?.id ?? null;
 
   useEffect(() => {
@@ -152,6 +156,32 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
   const gameOver = snapshot.status !== 'playing';
   const selectedOption = findOption(selectedKey);
   const activeMaiaBot = config.botEnabled && config.botEngine === 'maia' ? getMaiaBot(config.maiaBotId) : null;
+
+  // The topbar brand asks for the home screen. A live game needs confirmation first.
+  useEffect(() => {
+    if (homeRequest === homeHandledRef.current) return;
+    homeHandledRef.current = homeRequest;
+    if (stage === 'game' && snapshot.status === 'playing') {
+      setLeaveOpen(true);
+      return;
+    }
+    setStage('menu');
+  }, [homeRequest, stage, snapshot.status]);
+
+  useEffect(() => {
+    if (!leaveOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setLeaveOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [leaveOpen]);
+
+  const confirmLeave = () => {
+    setLeaveOpen(false);
+    if (game.snapshot.status === 'playing') game.resign();
+    setStage('menu');
+  };
 
   const selectBot = (option: BotOption) => {
     setSelectedKey(option.key);
@@ -577,6 +607,7 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
   }
 
   return (
+    <>
     <div className="play-layout">
       <section className="board-col" aria-label="Board">
         <div className="stack">
@@ -805,5 +836,54 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
         )}
       </aside>
     </div>
+
+    {leaveOpen && (
+      <div
+        className="scrim open"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="leaveTitle"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setLeaveOpen(false);
+        }}
+      >
+        <div className="dialog">
+          <div className="dialog-head">
+            <h2 id="leaveTitle">
+              <span className="msr" aria-hidden="true">
+                flag
+              </span>
+              Leave this game?
+            </h2>
+            <button
+              type="button"
+              className="icon-btn compact ripple"
+              onClick={() => setLeaveOpen(false)}
+              aria-label="Close"
+            >
+              <span className="msr" aria-hidden="true">
+                close
+              </span>
+            </button>
+          </div>
+          <p>
+            Your game is still in progress. Going to the home screen will resign the game.
+          </p>
+          <div className="dialog-actions">
+            <button type="button" className="btn-text ripple" onClick={() => setLeaveOpen(false)}>
+              Keep playing
+            </button>
+            <div className="spacer" />
+            <button type="button" className="btn-tonal danger ripple" onClick={confirmLeave}>
+              <span className="msr" aria-hidden="true">
+                flag
+              </span>
+              Resign &amp; go home
+            </button>
+          </div>
+        </div>
+      </div>
+    )}
+    </>
   );
 }

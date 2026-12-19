@@ -29,6 +29,7 @@ export default function App() {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   const [reviewJob, setReviewJob] = useState<ReviewJob | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [homeRequest, setHomeRequest] = useState(0);
   const engineStatus = useEngineStatus();
   const jobIdRef = useRef(0);
   const { data: session, refetch } = authClient.useSession();
@@ -45,7 +46,7 @@ export default function App() {
     } catch {
       // Storage can be unavailable in private mode; theme still applies.
     }
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#12140E' : '#F9FAEF');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0D141A' : '#F4F9FC');
   }, [theme]);
 
   // Material-style ripple on any element with the `.ripple` class.
@@ -81,12 +82,18 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
+  const goHome = useCallback(() => {
+    setTab('play');
+    setHomeRequest((current) => current + 1);
+    window.scrollTo({ top: 0 });
+  }, []);
+
   return (
     <div className="app">
       <PieceDefs />
 
       <header className="topbar">
-        <button type="button" className="brand ripple" onClick={() => selectTab('play')} aria-label="Chesstatic home">
+        <button type="button" className="brand ripple" onClick={goHome} aria-label="Chesstatic home">
           <span className="logo" aria-hidden="true">
             <svg viewBox="0 0 48 48">
               <use href="#cs-p-n" />
@@ -176,7 +183,12 @@ export default function App() {
       <main className="app-main">
         {/* Both panels stay mounted so a game in progress survives tab switches. */}
         <div className="tab-panel" hidden={tab !== 'play'}>
-          <PlayPanel user={user} onRequireAuth={() => setAccountOpen(true)} onReview={handleReview} />
+          <PlayPanel
+            user={user}
+            homeRequest={homeRequest}
+            onRequireAuth={() => setAccountOpen(true)}
+            onReview={handleReview}
+          />
         </div>
         <div className="tab-panel" hidden={tab !== 'review'}>
           <ReviewPanel job={reviewJob} user={user} />
