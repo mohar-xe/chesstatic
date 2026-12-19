@@ -12,9 +12,9 @@ exploration. Every engine runs in the visitor's browser, so game review costs $0
 
 ## Demo
 
-<video autoplay loop muted playsinline controls width="100%">
-  <source src="docs/chesstatic-demo.mp4" type="video/mp4" />
-</video>
+<video src="https://github.com/mohar-xe/chesstatic/raw/main/docs/chesstatic-demo.mp4" controls muted playsinline width="100%"></video>
+
+[Watch the demo video](docs/chesstatic-demo.mp4)
 
 ---
 
