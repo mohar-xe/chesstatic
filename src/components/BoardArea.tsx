@@ -29,9 +29,9 @@ type Props = {
   onReviewFinish?: () => void;
 };
 
-// Material 3 "icy blue" board palette (matches src/index.css tokens).
-const LIGHT_SQUARE = '#E2EDF4';
-const DARK_SQUARE = '#5F87A3';
+// Board palette comes from the active accent's CSS tokens.
+const LIGHT_SQUARE = 'var(--board-light)';
+const DARK_SQUARE = 'var(--board-dark)';
 
 const PROMO_NAMES: Record<string, string> = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' };
 

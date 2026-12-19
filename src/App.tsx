@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { PlayPanel } from './components/PlayPanel';
 import { ReviewPanel, type ReviewJob } from './components/ReviewPanel';
 import { AccountDialog } from './components/AccountDialog';
+import { SettingsDialog } from './components/SettingsDialog';
 import { Snackbar } from './components/Snackbar';
 import { PieceDefs } from './components/pieces';
 import { useEngineStatus, type EngineStatus } from './engine/client';
 import { authClient, initialsOf, type AppUser } from './lib/authClient';
+import { ACCENT_STORAGE_KEY, DEFAULT_ACCENT, isAccent, type Accent } from './lib/appearance';
 import { snack } from './lib/toast';
 import type { GameImport } from './chess/game';
 
@@ -24,11 +26,21 @@ function initialTheme(): Theme {
   return 'dark';
 }
 
+function initialAccent(): Accent {
+  if (typeof document !== 'undefined') {
+    const current = document.documentElement.dataset.accent;
+    if (isAccent(current)) return current;
+  }
+  return DEFAULT_ACCENT;
+}
+
 export default function App() {
   const [tab, setTab] = useState<Tab>('play');
   const [theme, setTheme] = useState<Theme>(initialTheme);
+  const [accent, setAccent] = useState<Accent>(initialAccent);
   const [reviewJob, setReviewJob] = useState<ReviewJob | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [homeRequest, setHomeRequest] = useState(0);
   const engineStatus = useEngineStatus();
   const jobIdRef = useRef(0);
@@ -38,6 +50,15 @@ export default function App() {
   const handleAuthChanged = useCallback(async () => {
     await refetch();
   }, [refetch]);
+
+  useEffect(() => {
+    document.documentElement.dataset.accent = accent;
+    try {
+      localStorage.setItem(ACCENT_STORAGE_KEY, accent);
+    } catch {
+      // Storage can be unavailable in private mode; the accent still applies.
+    }
+  }, [accent]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -144,6 +165,17 @@ export default function App() {
         <button
           type="button"
           className="icon-btn ripple"
+          onClick={() => setSettingsOpen(true)}
+          aria-label="Settings"
+          title="Settings"
+        >
+          <span className="msr" aria-hidden="true">
+            settings
+          </span>
+        </button>
+        <button
+          type="button"
+          className="icon-btn ripple"
           onClick={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
           title={theme === 'dark' ? 'Light theme' : 'Dark theme'}
@@ -232,6 +264,13 @@ export default function App() {
           Review
         </button>
       </nav>
+
+      <SettingsDialog
+        open={settingsOpen}
+        accent={accent}
+        onAccentChange={setAccent}
+        onClose={() => setSettingsOpen(false)}
+      />
 
       <AccountDialog
         open={accountOpen}

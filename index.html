@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" data-accent="ice">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -25,6 +25,9 @@
       try {
         var saved = localStorage.getItem('chesstatic-theme');
         if (saved === 'light' || saved === 'dark') document.documentElement.dataset.theme = saved;
+        var accent = localStorage.getItem('chesstatic-accent');
+        var allowed = ['ice', 'olive', 'rose', 'amber', 'violet'];
+        document.documentElement.dataset.accent = allowed.indexOf(accent) !== -1 ? accent : 'ice';
       } catch (e) {}
     </script>
   </head>
