@@ -11,7 +11,7 @@ no-credit-card hosting.
 > Better Auth on a Cloudflare Worker + D1. Signed-in users get a profile (display name + bio), synced Game Review
 > history (existing local guest history is migrated on first sign-in) and saved Play games they can reload or delete.
 > Play mode now offers a house **Chesstatic 800** bot and personal **friend bots** (128-d Maia4All adapters) alongside
-> Stockfish. The UI is a Material 3 "chess green" design system, dark/light themes, a custom SVG piece set and a mobile
+> Stockfish. The UI is a Material 3 "icy blue" design system, dark/light themes, a custom SVG piece set and a mobile
 > bottom navigation bar. Realtime multiplayer, puzzles and lessons are planned next — see [Roadmap](#roadmap).
 
 ## Features
@@ -55,10 +55,10 @@ no-credit-card hosting.
 - Account UI is an accessible Material dialog from the topbar avatar; CORS/session CSRF handled by Better Auth
 
 **Design / UI**
-- Material 3 design system seeded from chess green: tonal surfaces, pill controls, tonal state layers and ripples
+- Material 3 design system seeded from icy blue: tonal surfaces, pill controls, tonal state layers and ripples
 - **Dark & light themes** with a topbar toggle, persisted in `localStorage` (`chesstatic-theme`) and applied before
   first paint
-- Original rounded **custom SVG piece set** (no third-party artwork), green board palette, animated transports and
+- Original rounded **custom SVG piece set** (no third-party artwork), icy blue board palette, animated transports and
   accuracy rings
 - Legal-move dots and capture rings pick a dark ink on light squares and a light ink on dark squares, so they stay
   visible in both themes regardless of the UI palette
@@ -200,7 +200,7 @@ the Worker API. Netlify/GitHub Pages would need the Vite `base` adjusted if host
 |---|---|---|
 | **P0** | Static SPA, play vs bot / 2P, Game Review with Stockfish WASM, Cloudflare deploy config | ✅ live |
 | **P1** | Brilliant/great/book heuristics (MultiPV 2), 135-line opening book + opening names, key moments, review history + persisted position cache | ✅ live |
-| **UI** | Material 3 redesign: chess-green tokens, dark/light themes, custom SVG pieces, mobile bottom nav, PGN dialog | ✅ live |
+| **UI** | Material 3 redesign: icy-blue tokens, dark/light themes, custom SVG pieces, mobile bottom nav, PGN dialog | ✅ live |
 | **P2** | Accounts + profiles + saved games (Cloudflare Worker + D1 + Better Auth) | ✅ built — deploy to go live |
 | **P3** | Realtime multiplayer: Durable Object game rooms, authoritative clocks, matchmaking, Glicko-2, chat | next |
 | **P4** | Puzzles: Lichess CC0 puzzle DB, Puzzle Rush, puzzle rating | planned |

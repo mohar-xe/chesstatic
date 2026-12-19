@@ -29,9 +29,9 @@ type Props = {
   onReviewFinish?: () => void;
 };
 
-// Material 3 "chess green" board palette (matches src/index.css tokens).
-const LIGHT_SQUARE = '#EAEED2';
-const DARK_SQUARE = '#7E9A62';
+// Material 3 "icy blue" board palette (matches src/index.css tokens).
+const LIGHT_SQUARE = '#E2EDF4';
+const DARK_SQUARE = '#5F87A3';
 
 const PROMO_NAMES: Record<string, string> = { q: 'queen', r: 'rook', b: 'bishop', n: 'knight' };
 
@@ -116,15 +116,15 @@ export function BoardArea({
     }
     for (const target of targets) {
       const isCapture = Boolean(chess.get(target as Square));
-      // Board squares are always the same green tones, independent of UI theme,
+      // Board squares are always the same blue tones, independent of UI theme,
       // so pick a dark hint on light squares and a light hint on dark squares.
       const light = isLightSquare(target);
       if (isCapture) {
         styles[target] = {
-          boxShadow: `inset 0 0 0 4px ${light ? 'rgba(24, 36, 16, 0.55)' : 'rgba(247, 249, 240, 0.68)'}`,
+          boxShadow: `inset 0 0 0 4px ${light ? 'rgba(10, 38, 58, 0.55)' : 'rgba(240, 248, 253, 0.68)'}`,
         };
       } else {
-        const dot = light ? 'rgba(24, 36, 16, 0.42)' : 'rgba(247, 249, 240, 0.55)';
+        const dot = light ? 'rgba(10, 38, 58, 0.42)' : 'rgba(240, 248, 253, 0.55)';
         styles[target] = {
           backgroundImage: `radial-gradient(circle, ${dot} 0%, ${dot} 16%, transparent 18%)`,
         };
@@ -237,8 +237,8 @@ export function BoardArea({
           arrows: arrows ?? [],
           darkSquareStyle: { backgroundColor: DARK_SQUARE },
           lightSquareStyle: { backgroundColor: LIGHT_SQUARE },
-          darkSquareNotationStyle: { color: 'rgba(234, 238, 210, 0.82)' },
-          lightSquareNotationStyle: { color: 'rgba(55, 74, 38, 0.82)' },
+          darkSquareNotationStyle: { color: 'rgba(226, 237, 244, 0.85)' },
+          lightSquareNotationStyle: { color: 'rgba(27, 62, 86, 0.85)' },
           animationDurationInMs: 180,
           boardStyle: { width: '100%', height: '100%', borderRadius: '12px', overflow: 'hidden' },
         }}
