@@ -8,6 +8,7 @@
     "dev:worker": "wrangler dev --port 8787",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
+    "sync:ort": "node scripts/sync-ort.mjs",
     "lint": "oxlint",
     "smoke": "tsx scripts/smoke.ts",
     "db:migrate:local": "wrangler d1 migrations apply chesstatic-db --local",
@@ -15,9 +16,11 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
+    "@indiefoundry/maia2-onnx": "^0.1.0",
     "better-auth": "^1.7.30",
     "chess.js": "^1.4.0",
     "hono": "^5.0.3",
+    "onnxruntime-web": "^1.31.1",
     "react": "^19.3.1",
     "react-chessboard": "^5.12.4",
     "react-dom": "^19.3.1"

@@ -1,16 +1,18 @@
 # Chesstatic
 
-**Live: https://chesstatic.mohar7.workers.dev** · source: https://github.com/mohar-xe/chesstatic
+**Live: https://chesstatic.mohar7.workers.dev/** · source: https://github.com/mohar-xe/chesstatic
 
 Play chess against a bot or a friend, then get an **unlimited, free game review** — accuracy scores, move
 classifications, eval graph and best-move arrows. Everything the big sites charge for is computed **in the visitor's
-browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing runs on free, no-credit-card hosting.
+browser** with Stockfish WASM or the neural Maia bots, so analysis costs $0 per user and the whole thing runs on free,
+no-credit-card hosting.
 
-> **Current: Phase 2 — Accounts, profiles + cloud-synced reviews and saved games.** Email/password accounts via
+> **Current: Phase 2 — Accounts, profiles, cloud-synced games + human-like Maia bots.** Email/password accounts via
 > Better Auth on a Cloudflare Worker + D1. Signed-in users get a profile (display name + bio), synced Game Review
 > history (existing local guest history is migrated on first sign-in) and saved Play games they can reload or delete.
-> The UI is a Material 3 "chess green" design system, dark/light themes, a custom SVG piece set and a mobile bottom
-> navigation bar. Realtime multiplayer, puzzles and lessons are planned next — see [Roadmap](#roadmap).
+> Play mode now offers a house **Chesstatic 800** bot and personal **friend bots** (128-d Maia4All adapters) alongside
+> Stockfish. The UI is a Material 3 "chess green" design system, dark/light themes, a custom SVG piece set and a mobile
+> bottom navigation bar. Realtime multiplayer, puzzles and lessons are planned next — see [Roadmap](#roadmap).
 
 ## Features
 
@@ -18,7 +20,10 @@ browser** with Stockfish WASM, so analysis costs $0 per user and the whole thing
 - Drag or click-to-move with legal-move dots, capture rings, check highlight, last-move highlight
 - Full rules via `chess.js` (castling, en passant, promotion picker incl. underpromotion, checkmate, stalemate,
   threefold, 50-move, insufficient material)
-- Play vs **Stockfish 17.1 Lite** at 7 strength levels, or two players on one board
+- Play vs **Stockfish 17.1 Lite** at 7 strength levels, **Chesstatic 800** (Maia4All house bot) or a **friend bot**
+  fitted from that friend's Chess.com games, or two players on one board
+- Maia bots run fully in-browser (ONNX Runtime Web + WASM, ~27 MB shared model split under the 25 MiB asset cap,
+  cached with the Cache API); adapters are ~1 KB JSON embeddings; falls back to Stockfish if the model cannot load
 - Choose White / Black / Random, flip board, undo (takes back a full move vs the bot), resign, copy PGN
 
 **Game Review (the "premium" feature, free)**
@@ -85,7 +90,10 @@ Cloudflare Worker (single deployment; serves the SPA + API)
    Browser (static SPA)
     ├─ chess.js                     rules, PGN/FEN, legal moves
     ├─ react-chessboard             board UI
-    └─ Stockfish 17.1 Lite (WASM)   Web Worker, ~7 MB, lazy-loaded & cached
+    ├─ Stockfish 17.1 Lite (WASM)   Web Worker, ~7 MB, lazy-loaded & cached
+    └─ Maia bots (ONNX Runtime Web) Web Worker, shared ~27 MB backbone split in 2 parts,
+        │                           Cache API; per-bot 128-d embedding JSON (~1 KB)
+        └─ /bots/*.json             Chesstatic 800 base + friend adapters
         │
    (Phase 3+) Durable Objects for realtime multiplayer rooms + clocks
 ```
@@ -102,6 +110,12 @@ Cloudflare Worker (single deployment; serves the SPA + API)
   - `migrations/0001_initial.sql` — D1 schema for Better Auth tables + `saved_games`
   - `migrations/0002_analytics.sql` — D1 schema for analytics (`analytics_salts`, `visitor_days`, `view_days`)
   - `src/engine/` — UCI protocol parser, serialized `UciEngine` client (transport-agnostic), Web Worker singleton
+  - `src/bots/registry.ts` — bot list + adapter JSON loader
+  - `src/bots/maia/client.ts`, `worker.ts` — ONNX Runtime Web session (split download, Cache API, progress) and
+    encode/decode/sample bridge; Stockfish fallback lives in `useChessGame.ts`
+  - `public/models/`, `public/bots/`, `public/ort/` — Maia backbone parts + manifest, bot embeddings, ORT WASM runtime
+  - `training/` — source scripts for the Maia dataset, adapter fit and ONNX export/quantization
+  - `THIRD_PARTY_NOTICES.md`, `public/licenses/` — third-party notices and license texts
   - `src/chess/review.ts` — pure review maths: score → White eval, win probability, accuracy, move classification
     (book/brilliant/great heuristics, sacrifice + MultiPV-2 detection), `findKeyMoments`, cached analyzer (keyed by
     `depth|fen`), `runReview` pipeline
@@ -211,6 +225,12 @@ All of the above require **no credit card**. Stockfish is not on that list becau
   features. Pick a name you own before publishing — "Chesstatic" is a placeholder brand.
 - `public/engine/*` is Stockfish.js 17.1 (© Chess.com, LLC; GPLv3). Keep the files unmodified and keep the source
   available (this repo + upstream).
+- `public/models/*` is the Maia4All-Enriched backbone (CSSLab, GPL-3.0), converted to ONNX, stored in fp16 and
+  dynamically quantized to int8. Corresponding source: upstream
+  [CSSLab/maia4all](https://github.com/CSSLab/maia4all) + `training/` in this repo (export/quantization and adapter
+  fitting scripts). Maia-2 conditioning/encoding is MIT; `@indiefoundry/maia2-onnx` and ONNX Runtime Web are MIT.
+  Full notices and license texts are in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and served at
+  `/THIRD_PARTY_NOTICES.txt` with `/licenses/*`.
 - Board pieces are an original SVG set designed for Chesstatic (`src/components/pieces.tsx`) — no third-party
   artwork. If you later add Lichess piece sets, credit them (CC BY-SA).
 - Planned puzzle data comes from the Lichess puzzle database (CC0).

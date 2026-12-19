@@ -16,6 +16,9 @@
   },
   "ignorePatterns": [
     "public/engine/**",
+    "public/ort/**",
+    "public/models/**",
+    "public/bots/**",
     "dist/**"
   ]
 }

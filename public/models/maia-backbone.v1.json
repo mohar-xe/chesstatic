@@ -1,0 +1,18 @@
+{
+  "version": "v1",
+  "file": "maia-backbone.int8-fp16.onnx",
+  "format": "int8 per-channel MatMul/Gemm with reduce_range + fp16 storage; excluded to_patch_embedding and elo_query",
+  "totalBytes": 27955782,
+  "sha256": "b336f2b7d412cad0505d4896275c03ab49f7cfce36487aaacb9a5cd1e7d99a99",
+  "parts": [
+    {
+      "file": "maia-backbone.v1.int8-fp16.part1.bin",
+      "bytes": 14680064
+    },
+    {
+      "file": "maia-backbone.v1.int8-fp16.part2.bin",
+      "bytes": 13275718
+    }
+  ],
+  "source": "Maia4All-Enriched backbone (maia4all GPL-3.0), exported from lilvjosephtang/maia4all enrichment.pt"
+}

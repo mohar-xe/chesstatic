@@ -184,8 +184,12 @@ export default function App() {
       </main>
 
       <footer className="app-footer">
-        Stockfish 17.1 Lite runs locally in your browser · engine is GPLv3 · optional accounts sync reviews and saved
-        games — no server-side analysis costs.
+        Stockfish 17.1 Lite and Maia bots run locally in your browser · engines are GPLv3 ·{' '}
+        <a href="/THIRD_PARTY_NOTICES.txt" target="_blank" rel="noreferrer">
+          third-party notices &amp; source
+        </a>
+        <br />
+        Optional accounts sync reviews and saved games — no server-side analysis costs.
       </footer>
 
       <nav className="bottomnav" aria-label="Mode">

@@ -1,0 +1,9 @@
+# Training data, checkpoints and outputs (never commit raw games or weights)
+data/
+out/
+checkpoints/
+.venv/
+__pycache__/
+*.pt
+*.bin
+*.parquet

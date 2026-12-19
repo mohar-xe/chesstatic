@@ -633,6 +633,78 @@ select:focus-visible {
   text-transform: uppercase;
   color: var(--on-variant);
 }
+.bot-card {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-high);
+  border: 1px solid color-mix(in srgb, var(--outline-var) 45%, transparent);
+}
+.bot-card-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.bot-card-head > .msr {
+  font-size: 19px;
+  color: var(--primary);
+}
+.bot-card-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.bot-card-head .mini-chip {
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.bot-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--on-surface);
+}
+.bot-meta {
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--on-variant);
+}
+.bot-model {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+.model-progress {
+  height: 6px;
+  border-radius: var(--r-full);
+  background: var(--surface-highest);
+  overflow: hidden;
+}
+.model-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.2s linear;
+}
+.bot-status {
+  margin-top: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--on-variant);
+}
+.bot-model .bot-status {
+  margin-top: 0;
+}
+.bot-status-ok {
+  color: var(--primary);
+  font-weight: 600;
+}
+.bot-status-error {
+  color: var(--error);
+}
 .kbd-hint {
   display: flex;
   align-items: center;
@@ -2167,8 +2239,14 @@ i.seg.forced {
   padding: 6px 20px 36px;
   text-align: center;
   font-size: 11.5px;
+  line-height: 1.6;
   color: var(--on-variant);
   opacity: 0.75;
+}
+.app-footer a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 /* ============================================================

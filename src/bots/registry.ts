@@ -1,0 +1,83 @@
+/** Registry of the Maia human-like bots available in Play mode. */
+
+export type MaiaBotKind = 'base' | 'friend';
+
+export type MaiaBotInfo = {
+  id: string;
+  name: string;
+  kind: MaiaBotKind;
+  tag: string;
+  rating: number;
+  description: string;
+  /** JSON file under public/, containing the 128-float embedding + metadata. */
+  file: string;
+  temperature?: number;
+  games?: number;
+};
+
+export const MAIA_BOTS: readonly MaiaBotInfo[] = [
+  {
+    id: 'chesstatic-800',
+    name: 'Chesstatic 800',
+    kind: 'base',
+    tag: 'House bot',
+    rating: 800,
+    description:
+      'The shared house bot: Maia4All backbone conditioned on the Maia-2 <1100 embedding, about 800 strength.',
+    file: 'bots/base-800.json',
+    temperature: 1,
+  },
+  {
+    id: 'asta579',
+    name: 'ASTA579',
+    kind: 'friend',
+    tag: 'Friend bot',
+    rating: 475,
+    description:
+      'Personal adapter fitted on ASTA579’s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).',
+    file: 'bots/asta579.json',
+    temperature: 1,
+    games: 58,
+  },
+];
+
+export type MaiaBotAdapter = {
+  id: string;
+  embedding: number[];
+  temperature: number;
+};
+
+const adapterCache = new Map<string, MaiaBotAdapter>();
+
+export function getMaiaBot(id: string | null | undefined): MaiaBotInfo {
+  return MAIA_BOTS.find((bot) => bot.id === id) ?? MAIA_BOTS[0]!;
+}
+
+export async function loadBotAdapter(bot: MaiaBotInfo): Promise<MaiaBotAdapter> {
+  const cached = adapterCache.get(bot.id);
+  if (cached) return cached;
+  const base = new URL(import.meta.env.BASE_URL || '/', window.location.origin);
+  const response = await fetch(new URL(bot.file, base));
+  if (!response.ok) {
+    throw new Error(`Could not load bot “${bot.name}” (${response.status})`);
+  }
+  const payload = (await response.json()) as {
+    embedding?: unknown;
+    temperature?: unknown;
+  };
+  if (
+    !Array.isArray(payload.embedding) ||
+    payload.embedding.length !== 128 ||
+    !payload.embedding.every((value) => typeof value === 'number' && Number.isFinite(value))
+  ) {
+    throw new Error(`Bot “${bot.name}” has an invalid embedding file`);
+  }
+  const adapter: MaiaBotAdapter = {
+    id: bot.id,
+    embedding: payload.embedding as number[],
+    temperature:
+      typeof payload.temperature === 'number' ? payload.temperature : (bot.temperature ?? 1),
+  };
+  adapterCache.set(bot.id, adapter);
+  return adapter;
+}

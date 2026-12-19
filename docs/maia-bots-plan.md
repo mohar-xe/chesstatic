@@ -254,14 +254,50 @@ No credit card, no paid inference. The only cost is developer time.
 
 Roughly **2–3 weeks part-time**, with the spike and app integration as the main unknowns.
 
-## 12. Decisions needed
+## 12. Decisions (approved 2026-12-19)
 
-1. **Game source:** Lichess usernames (recommended), friend-exported PGNs, or games played on Chesstatic?
-2. **Friend ratings:** are all friends around 800, or should each bot use the friend's own rating/bin?
-3. **Base bot:** accept the `<1100` bin calibrated to 800 (fast), or fit a dedicated 700–900 cohort
-   embedding (better, ~1 GPU-hour)?
-4. **Adapter init:** start with Strength (simpler MVP) or go straight to Prototype/PMN (best low-data
-   quality)?
-5. **Compute:** free Colab/Kaggle OK, or is a local GPU available?
-6. **Model hosting:** split files on Cloudflare (self-contained) or Hugging Face (single file, external
-   dependency)?
+1. **Game source:** Chess.com public API, friend **ASTA579** (`api.chess.com/pub/player/asta579/games/...`).
+   Data audit: 8 archive months, 76 games total; **72 standard** (68 rated + 4 casual), all with `%clk`
+   annotations; ratings **~400** (100–612). Maia4All filtering yields **1,529 positions** from the 68 rated
+   games (1,629 with casual) — just under the 2,000-position bucket, enough for PMN (≥2 windows) and
+   adaptation. Only 4 of 68 rated games are outside the 30-minute pool (10-min and 15+10).
+2. **Base bot:** both. Ship the released `<1100` embedding with temperature calibration now; fit a dedicated
+   700–900 cohort embedding later on Kaggle 2×T4.
+3. **Adapter init:** Maia4All-Prototype (PMN top-10), no Strength-only MVP.
+4. **Compute:** free Colab/Kaggle GPU for base/adapters; local CPU for preprocessing, spike, evaluation.
+5. **Model hosting:** split int8-fp16 ONNX into two `<25 MiB` parts under Workers static assets (default).
+6. **Open notes:** ASTA579's ~400 rating is below the 800 base and below Maia4All's prototype cohort
+   (`<1100` bin). The adapter may land between ~400 and the base; evaluate top-1 and strength, and tune
+   sampling temperature if the bot is too strong. Casual games can be added if more data is needed; a
+   "Play to train" mode remains the fallback to reach 80+ games.
+
+## 13. Implementation status (2026-12-19)
+
+- **Data:** Chess.com public API for ASTA579 (58 rated standard games kept out of 76 downloaded), 1,079 train
+  positions + 400 chronologically held-out test positions.
+- **Model:** Maia4All-Enriched backbone exported to ONNX with explicit `[batch, 128]` active/opponent embedding
+  inputs. Shipped variant: fp16 storage + per-channel dynamic int8 `MatMul`/`Gemm` (7-bit activations,
+  `to_patch_embedding` and both `elo_query` projections excluded), **27,955,782 bytes** split into two parts
+  (`14,680,064` + `13,275,718`) below Workers' 25 MiB asset limit. Seed parity on 360 curated positions:
+  **97.5% top-1 agreement** with fp32; 48-position `parity.json` shows 100% top-1 agreement on 3 of 4 tested
+  embeddings (97.9% on the fourth), mean legal-probability delta ~0.026, value delta ~0.024.
+- **Base bot:** `Chesstatic 800` conditioned on the Maia-2 `<1100` embedding (Maia4All-Strength init) on the shared
+  backbone. Rating is approximate (not yet gauntlet-calibrated); dedicated 700–900 cohort embedding remains future
+  GPU work.
+- **Friend bot (ASTA579):** Maia4All-Prototype init (PMN top-10, `prefix=2000`) + 128-d embedding fitted on CPU with
+  40 updates (`lr=0.003`, `anchor=0.01`, `mix=0.25` eval reference). Held-out 400 positions: baseline Maia-2
+  43.50% top-1 / 6.645 ppl; prototype init 38.25% / 7.503; fitted embedding (runtime artifact, raw):
+  **44.00% top-1 / 70.5% top-3 / 6.339 ppl** (beats prototype init by +5.75 pp and Maia-2 base by +0.5 pp);
+  with the 0.25 population mix evaluated at training time: 43.75% / 69.5% / 6.197 ppl (the runtime artifact is the
+  raw adapted embedding). Best update was the final update 40, so more updates should still help; full 200-update
+  fit and additional friends are pending free GPU runs.
+- **App:** Play opponent picker (Stockfish / Chesstatic 800 / ASTA579), split model download with progress, Cache
+  API reuse (second page load makes no `.part*.bin` network requests), Web Worker ONNX Runtime Web WASM inference,
+  automatic Stockfish fallback if the model fails, mobile layout verified, `training/` source scripts and
+  `THIRD_PARTY_NOTICES.md` + `public/licenses/` shipped.
+- **Browser checks (headless Chromium, local preview and Vite dev):** first uncached load + session init ~6–7 s,
+  cached ready ~3.5 s, bot replies ~1.1–1.6 s after player move including 0.3–0.6 s natural delay, bot opens as
+  White in ~0.4 s when the player takes Black, no page errors; blocked model download shows error state and the
+  game continues with Stockfish replies.
+- **Pending:** deploy (Cloudflare auth unavailable here; D1 migration `0002`, `STATS_TOKEN` and updated
+  `database_id` still outstanding), full GPU adapter/base-bot calibration, additional friend adapters.

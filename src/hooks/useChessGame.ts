@@ -2,16 +2,23 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import { getEngine } from '../engine/client';
 import { recordFromMove, type MoveRecord } from '../chess/game';
+import { chooseMaiaMove } from '../bots/maia/client';
+import { getMaiaBot, loadBotAdapter } from '../bots/registry';
 
 export type GameStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw' | 'resigned';
 export type PlayerColor = 'w' | 'b';
 export type Orientation = 'white' | 'black';
+export type BotEngineKind = 'stockfish' | 'maia';
 
 export type GameConfig = {
   botEnabled: boolean;
   playerColor: PlayerColor;
-  /** UCI skill level 0..20 */
+  /** UCI skill level 0..20 (Stockfish only) */
   botSkill: number;
+  /** Which engine plays the bot side. */
+  botEngine: BotEngineKind;
+  /** Selected Maia bot id when botEngine === 'maia'. */
+  maiaBotId: string | null;
 };
 
 export type GameSnapshot = {
@@ -26,7 +33,13 @@ export type GameSnapshot = {
   lastMove: { from: string; to: string } | null;
 };
 
-const DEFAULT_CONFIG: GameConfig = { botEnabled: true, playerColor: 'w', botSkill: 3 };
+const DEFAULT_CONFIG: GameConfig = {
+  botEnabled: true,
+  playerColor: 'w',
+  botSkill: 3,
+  botEngine: 'stockfish',
+  maiaBotId: 'chesstatic-800',
+};
 
 function statusOf(chess: Chess): Pick<GameSnapshot, 'status' | 'result' | 'resultReason'> {
   if (chess.isCheckmate()) {
@@ -163,14 +176,48 @@ export function useChessGame(initial?: Partial<GameConfig>) {
 
     const play = async () => {
       try {
+        if (config.botEngine === 'maia') {
+          try {
+            const started = performance.now();
+            const bot = getMaiaBot(config.maiaBotId);
+            const adapter = await loadBotAdapter(bot);
+            const prediction = await chooseMaiaMove(snapshot.fen, adapter.embedding, {
+              temperature: adapter.temperature,
+              seed: Math.floor(Math.random() * 2 ** 32),
+            });
+            const uci = prediction.uci;
+            // Let the bot take a natural beat even when inference is fast.
+            const minThinkMs = 320 + Math.random() * 280;
+            const remaining = minThinkMs - (performance.now() - started);
+            if (remaining > 0) {
+              await new Promise<void>((resolve) => setTimeout(resolve, remaining));
+            }
+            if (cancelled || generation !== generationRef.current) return;
+            const chess = chessRef.current;
+            if (chess.fen() !== snapshot.fen) return;
+            const move = chess.move({
+              from: uci.slice(0, 2),
+              to: uci.slice(2, 4),
+              promotion: uci[4] || 'q',
+            });
+            if (move) {
+              setSnapshot(snapshotOf(chess));
+              return;
+            }
+          } catch (error) {
+            // Keep the game playable if the Maia model cannot load in this browser.
+            console.warn('Maia move failed; falling back to Stockfish', error);
+            if (cancelled || generation !== generationRef.current) return;
+          }
+        }
         const engine = getEngine();
         const result = await engine.search(snapshot.fen, {
           movetime: botMovetime(config.botSkill),
           skill: config.botSkill,
         });
-        if (cancelled || generation !== generationRef.current) return;
         const uci = result.bestMove;
         if (!uci) return;
+        if (cancelled || generation !== generationRef.current) return;
         const chess = chessRef.current;
         if (chess.fen() !== snapshot.fen) return;
         const move = chess.move({
@@ -190,7 +237,14 @@ export function useChessGame(initial?: Partial<GameConfig>) {
     return () => {
       cancelled = true;
     };
-  }, [snapshot, config.botEnabled, config.playerColor, config.botSkill]);
+  }, [
+    snapshot,
+    config.botEnabled,
+    config.playerColor,
+    config.botSkill,
+    config.botEngine,
+    config.maiaBotId,
+  ]);
 
   return {
     snapshot,
