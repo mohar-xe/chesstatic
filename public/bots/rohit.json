@@ -6,7 +6,6 @@
   "title": "GM",
   "method": "Maia4All-Prototype",
   "rating": "???",
-  "games": 58,
   "description": "Personal adapter fitted on Rohit’s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).",
   "temperature": 1.0,
   "mix": 0.25,

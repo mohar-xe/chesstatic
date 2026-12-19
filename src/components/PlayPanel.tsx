@@ -39,7 +39,7 @@ type BotOption = {
   rating: string;
   description: string;
   icon: string;
-  friendsGames?: number;
+  avatar?: string;
 };
 
 const BOT_OPTIONS: readonly BotOption[] = [
@@ -53,7 +53,7 @@ const BOT_OPTIONS: readonly BotOption[] = [
     rating: botRatingLabel(bot),
     description: bot.description,
     icon: 'smart_toy',
-    friendsGames: bot.games,
+    avatar: bot.avatar,
   })),
   {
     key: 'stockfish',
@@ -86,13 +86,15 @@ type StripProps = {
   sub: string;
   status: string;
   active: boolean;
+  avatar?: string;
+  avatarAlt?: string;
 };
 
-function PlayerStrip({ side, name, tag, tagClass, sub, status, active }: StripProps) {
+function PlayerStrip({ side, name, tag, tagClass, sub, status, active, avatar, avatarAlt }: StripProps) {
   return (
     <div className={`strip${active ? ' active' : ''}`}>
       <div className="strip-avatar">
-        <MiniPiece color={side} />
+        {avatar ? <img src={avatar} alt={avatarAlt ?? ''} /> : <MiniPiece color={side} />}
       </div>
       <div className="strip-id">
         <div className="strip-name">
@@ -296,13 +298,14 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
         if (config.botEngine === 'maia') {
           const bot = getMaiaBot(config.maiaBotId);
           const rating = botRatingLabel(bot);
-          const sub = bot.games ? `${rating} · ${bot.games} games` : rating;
           return {
             side,
             name: bot.name,
             tag: bot.title ?? bot.tag,
             tagClass: bot.title ? 'gm' : undefined,
-            sub,
+            sub: rating,
+            avatar: bot.avatar ? `${import.meta.env.BASE_URL || '/'}${bot.avatar}` : undefined,
+            avatarAlt: `${bot.name} avatar`,
             status: sideToMove
               ? thinking
                 ? maia.status === 'loading'
@@ -429,17 +432,18 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
                 aria-pressed={selected}
               >
                 <span className="bot-avatar" aria-hidden="true">
-                  <span className="msr">{option.icon}</span>
+                  {option.avatar ? (
+                    <img src={option.avatar.startsWith('http') ? option.avatar : `${import.meta.env.BASE_URL || '/'}${option.avatar}`} alt="" />
+                  ) : (
+                    <span className="msr">{option.icon}</span>
+                  )}
                 </span>
                 <span className="bot-option-body">
                   <span className="bot-option-name">
                     {option.title && <span className="tag gm">{option.title}</span>}
                     {option.name}
                   </span>
-                  <span className="bot-option-meta">
-                    {option.meta}
-                    {option.friendsGames ? ` · ${option.friendsGames} games` : ''}
-                  </span>
+                  <span className="bot-option-meta">{option.meta}</span>
                 </span>
                 <span className="bot-option-rating">{option.rating}</span>
               </button>
@@ -450,6 +454,13 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
         {selectedOption && (
           <div className="card setup-card">
             <div className="card-head">
+              {selectedOption.avatar && (
+                <img
+                  className="setup-avatar"
+                  src={selectedOption.avatar.startsWith('http') ? selectedOption.avatar : `${import.meta.env.BASE_URL || '/'}${selectedOption.avatar}`}
+                  alt={`${selectedOption.name} avatar`}
+                />
+              )}
               <span className="card-title">
                 {selectedOption.title && <span className="tag gm">{selectedOption.title}</span>}
                 {selectedOption.name}

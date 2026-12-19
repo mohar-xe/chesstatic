@@ -12,10 +12,11 @@ export type MaiaBotInfo = {
   /** Rating shown in menus; "???" keeps it a mystery. */
   rating: number | '???';
   description: string;
+  /** Optional avatar image under public/. */
+  avatar?: string;
   /** JSON file under public/, containing the 128-float embedding + metadata. */
   file: string;
   temperature?: number;
-  games?: number;
 };
 
 export const MAIA_BOTS: readonly MaiaBotInfo[] = [
@@ -39,9 +40,9 @@ export const MAIA_BOTS: readonly MaiaBotInfo[] = [
     rating: '???',
     description:
       'Personal adapter fitted on Rohit’s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).',
+    avatar: 'bots/rohit.jpg',
     file: 'bots/rohit.json',
     temperature: 1,
-    games: 58,
   },
 ];
 
