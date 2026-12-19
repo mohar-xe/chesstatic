@@ -29,6 +29,29 @@ const BOT_LEVELS = [
 ];
 
 type Stage = 'menu' | 'bots' | 'game';
+type LeaveAction = 'home' | 'rematch' | 'bots';
+
+function leaveCopy(action: Exclude<LeaveAction, never>) {
+  if (action === 'rematch') {
+    return {
+      title: 'Start a new game?',
+      text: 'Your game is still in progress. Starting a new game will stop the bot and resign the current game.',
+      confirm: 'Resign & rematch',
+    };
+  }
+  if (action === 'bots') {
+    return {
+      title: 'Change opponent?',
+      text: 'Your game is still in progress. Changing opponent will stop the bot and resign the current game.',
+      confirm: 'Resign & change opponent',
+    };
+  }
+  return {
+    title: 'Leave this game?',
+    text: 'Your game is still in progress. Leaving will stop the bot and resign the game.',
+    confirm: 'Resign & go home',
+  };
+}
 
 type BotOption = {
   key: string;
@@ -115,7 +138,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   const game = useChessGame();
   const engineStatus = useEngineStatus();
   const [stage, setStage] = useState<Stage>('menu');
-  const [leaveOpen, setLeaveOpen] = useState(false);
+  const [pendingLeave, setPendingLeave] = useState<LeaveAction | null>(null);
   const [colorPref, setColorPref] = useState<'w' | 'b' | 'random'>('w');
   const [skill, setSkill] = useState(3);
   const [gameMode, setGameMode] = useState<GameMode>('professional');
@@ -163,7 +186,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
     if (homeRequest === homeHandledRef.current) return;
     homeHandledRef.current = homeRequest;
     if (stage === 'game' && snapshot.status === 'playing') {
-      setLeaveOpen(true);
+      setPendingLeave('home');
       return;
     }
     if (stage === 'game') game.abandon();
@@ -171,18 +194,27 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   }, [homeRequest, stage, snapshot.status]);
 
   useEffect(() => {
-    if (!leaveOpen) return;
+    if (!pendingLeave) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setLeaveOpen(false);
+      if (event.key === 'Escape') setPendingLeave(null);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [leaveOpen]);
+  }, [pendingLeave]);
 
   const confirmLeave = () => {
-    setLeaveOpen(false);
+    const action = pendingLeave;
+    setPendingLeave(null);
     if (game.snapshot.status === 'playing') game.resign();
     else game.abandon();
+    if (action === 'rematch') {
+      rematch();
+      return;
+    }
+    if (action === 'bots') {
+      openBotPicker();
+      return;
+    }
     setStage('menu');
   };
 
@@ -192,7 +224,23 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
       setStage('menu');
       return;
     }
-    setLeaveOpen(true);
+    setPendingLeave('home');
+  };
+
+  const requestRematch = () => {
+    if (snapshot.status === 'playing') {
+      setPendingLeave('rematch');
+      return;
+    }
+    rematch();
+  };
+
+  const requestChangeOpponent = () => {
+    if (snapshot.status === 'playing') {
+      setPendingLeave('bots');
+      return;
+    }
+    openBotPicker();
   };
 
 
@@ -734,14 +782,14 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
               {config.gameMode === 'friendly' ? 'Friendly · takebacks on' : 'Professional'}
             </p>
           </div>
-          <button type="button" className="btn-filled ripple" onClick={rematch}>
+          <button type="button" className="btn-filled ripple" onClick={requestRematch}>
             <span className="msr" aria-hidden="true">
               refresh
             </span>
             {config.botEnabled ? 'Rematch' : 'New game'}
           </button>
           {config.botEnabled && (
-            <button type="button" className="btn-tonal btn-block ripple change-bot" onClick={openBotPicker}>
+            <button type="button" className="btn-tonal btn-block ripple change-bot" onClick={requestChangeOpponent}>
               <span className="msr" aria-hidden="true">
                 swap_horiz
               </span>
@@ -884,14 +932,14 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
       </aside>
     </div>
 
-    {leaveOpen && (
+    {pendingLeave && (
       <div
         className="scrim open"
         role="dialog"
         aria-modal="true"
         aria-labelledby="leaveTitle"
         onClick={(event) => {
-          if (event.target === event.currentTarget) setLeaveOpen(false);
+          if (event.target === event.currentTarget) setPendingLeave(null);
         }}
       >
         <div className="dialog">
@@ -900,12 +948,12 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
               <span className="msr" aria-hidden="true">
                 flag
               </span>
-              Leave this game?
+              {leaveCopy(pendingLeave).title}
             </h2>
             <button
               type="button"
               className="icon-btn compact ripple"
-              onClick={() => setLeaveOpen(false)}
+              onClick={() => setPendingLeave(null)}
               aria-label="Close"
             >
               <span className="msr" aria-hidden="true">
@@ -913,11 +961,9 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
               </span>
             </button>
           </div>
-          <p>
-            Your game is still in progress. Leaving will stop the bot and resign the game.
-          </p>
+          <p>{leaveCopy(pendingLeave).text}</p>
           <div className="dialog-actions">
-            <button type="button" className="btn-text ripple" onClick={() => setLeaveOpen(false)}>
+            <button type="button" className="btn-text ripple" onClick={() => setPendingLeave(null)}>
               Keep playing
             </button>
             <div className="spacer" />
@@ -925,7 +971,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
               <span className="msr" aria-hidden="true">
                 flag
               </span>
-              Resign &amp; go home
+              {leaveCopy(pendingLeave).confirm}
             </button>
           </div>
         </div>
