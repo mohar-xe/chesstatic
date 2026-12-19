@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BoardArea } from './BoardArea';
 import { MoveList } from './MoveList';
+import { DemoBoard } from './DemoBoard';
 import { MiniPiece } from './pieces';
 import { formatRelativeDate } from './classification';
 import { useChessGame, type BotEngineKind, type PlayerColor } from '../hooks/useChessGame';
@@ -352,49 +353,54 @@ export function PlayPanel({ user, onRequireAuth, onReview }: Props) {
 
   if (stage === 'menu') {
     return (
-      <div className="play-lobby">
-        <header className="lobby-head">
-          <h1 className="lobby-title">Play</h1>
-          <p className="lobby-sub">Choose how you want to play.</p>
-        </header>
-        <div className="lobby-grid">
-          <button type="button" className="card mode-card ripple" onClick={() => setStage('bots')}>
-            <span className="mode-icon" aria-hidden="true">
-              <span className="msr">smart_toy</span>
-            </span>
-            <span className="mode-body">
-              <span className="mode-name">Play vs Bots</span>
-              <span className="mode-desc">Play Stockfish or human-like bots at different ratings.</span>
-            </span>
-            <span className="msr mode-arrow" aria-hidden="true">
-              chevron_right
-            </span>
-          </button>
-          <button type="button" className="card mode-card ripple" onClick={startLocalGame}>
-            <span className="mode-icon" aria-hidden="true">
-              <span className="msr">sports_esports</span>
-            </span>
-            <span className="mode-body">
-              <span className="mode-name">Two players</span>
-              <span className="mode-desc">Pass and play with a friend on this device.</span>
-            </span>
-            <span className="msr mode-arrow" aria-hidden="true">
-              chevron_right
-            </span>
-          </button>
-          <button type="button" className="card mode-card is-soon" disabled aria-disabled="true">
-            <span className="mode-icon" aria-hidden="true">
-              <span className="msr">groups</span>
-            </span>
-            <span className="mode-body">
-              <span className="mode-name">
-                Multiplayer
-                <span className="tag soon">Coming soon</span>
+      <div className="play-lobby play-lobby-split">
+        <section className="lobby-board" aria-label="Sample game preview">
+          <DemoBoard />
+        </section>
+        <section className="lobby-options" aria-label="Play modes">
+          <header className="lobby-head">
+            <h1 className="lobby-title">Play</h1>
+            <p className="lobby-sub">Choose how you want to play.</p>
+          </header>
+          <div className="lobby-grid">
+            <button type="button" className="card mode-card ripple" onClick={() => setStage('bots')}>
+              <span className="mode-icon" aria-hidden="true">
+                <span className="msr">smart_toy</span>
               </span>
-              <span className="mode-desc">Play a friend online in real time.</span>
-            </span>
-          </button>
-        </div>
+              <span className="mode-body">
+                <span className="mode-name">Play vs Bots</span>
+                <span className="mode-desc">Play Stockfish or human-like bots at different ratings.</span>
+              </span>
+              <span className="msr mode-arrow" aria-hidden="true">
+                chevron_right
+              </span>
+            </button>
+            <button type="button" className="card mode-card ripple" onClick={startLocalGame}>
+              <span className="mode-icon" aria-hidden="true">
+                <span className="msr">sports_esports</span>
+              </span>
+              <span className="mode-body">
+                <span className="mode-name">Two players</span>
+                <span className="mode-desc">Pass and play with a friend on this device.</span>
+              </span>
+              <span className="msr mode-arrow" aria-hidden="true">
+                chevron_right
+              </span>
+            </button>
+            <button type="button" className="card mode-card is-soon" disabled aria-disabled="true">
+              <span className="mode-icon" aria-hidden="true">
+                <span className="msr">groups</span>
+              </span>
+              <span className="mode-body">
+                <span className="mode-name">
+                  Multiplayer
+                  <span className="tag soon">Coming soon</span>
+                </span>
+                <span className="mode-desc">Play a friend online in real time.</span>
+              </span>
+            </button>
+          </div>
+        </section>
       </div>
     );
   }

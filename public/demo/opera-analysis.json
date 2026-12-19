@@ -1,0 +1,243 @@
+{
+  "id": "morphy-opera-1858",
+  "label": "Morphy — Opera Game, Paris 1858",
+  "depth": 12,
+  "opening": "Philidor Defence",
+  "accuracy": {
+    "w": 93,
+    "b": 85.3
+  },
+  "moves": [
+    {
+      "ply": 0,
+      "san": "e4",
+      "from": "e2",
+      "to": "e4",
+      "classification": "book"
+    },
+    {
+      "ply": 1,
+      "san": "e5",
+      "from": "e7",
+      "to": "e5",
+      "classification": "book"
+    },
+    {
+      "ply": 2,
+      "san": "Nf3",
+      "from": "g1",
+      "to": "f3",
+      "classification": "book"
+    },
+    {
+      "ply": 3,
+      "san": "d6",
+      "from": "d7",
+      "to": "d6",
+      "classification": "book"
+    },
+    {
+      "ply": 4,
+      "san": "d4",
+      "from": "d2",
+      "to": "d4",
+      "classification": "book"
+    },
+    {
+      "ply": 5,
+      "san": "Bg4",
+      "from": "c8",
+      "to": "g4",
+      "classification": "good"
+    },
+    {
+      "ply": 6,
+      "san": "dxe5",
+      "from": "d4",
+      "to": "e5",
+      "classification": "best"
+    },
+    {
+      "ply": 7,
+      "san": "Bxf3",
+      "from": "g4",
+      "to": "f3",
+      "classification": "inaccuracy"
+    },
+    {
+      "ply": 8,
+      "san": "Qxf3",
+      "from": "d1",
+      "to": "f3",
+      "classification": "best"
+    },
+    {
+      "ply": 9,
+      "san": "dxe5",
+      "from": "d6",
+      "to": "e5",
+      "classification": "best"
+    },
+    {
+      "ply": 10,
+      "san": "Bc4",
+      "from": "f1",
+      "to": "c4",
+      "classification": "excellent"
+    },
+    {
+      "ply": 11,
+      "san": "Nf6",
+      "from": "g8",
+      "to": "f6",
+      "classification": "inaccuracy"
+    },
+    {
+      "ply": 12,
+      "san": "Qb3",
+      "from": "f3",
+      "to": "b3",
+      "classification": "best"
+    },
+    {
+      "ply": 13,
+      "san": "Qe7",
+      "from": "d8",
+      "to": "e7",
+      "classification": "inaccuracy"
+    },
+    {
+      "ply": 14,
+      "san": "Nc3",
+      "from": "b1",
+      "to": "c3",
+      "classification": "inaccuracy"
+    },
+    {
+      "ply": 15,
+      "san": "c6",
+      "from": "c7",
+      "to": "c6",
+      "classification": "best"
+    },
+    {
+      "ply": 16,
+      "san": "Bg5",
+      "from": "c1",
+      "to": "g5",
+      "classification": "best"
+    },
+    {
+      "ply": 17,
+      "san": "b5",
+      "from": "b7",
+      "to": "b5",
+      "classification": "inaccuracy"
+    },
+    {
+      "ply": 18,
+      "san": "Nxb5",
+      "from": "c3",
+      "to": "b5",
+      "classification": "great"
+    },
+    {
+      "ply": 19,
+      "san": "cxb5",
+      "from": "c6",
+      "to": "b5",
+      "classification": "inaccuracy"
+    },
+    {
+      "ply": 20,
+      "san": "Bxb5+",
+      "from": "c4",
+      "to": "b5",
+      "classification": "great"
+    },
+    {
+      "ply": 21,
+      "san": "Nbd7",
+      "from": "b8",
+      "to": "d7",
+      "classification": "best"
+    },
+    {
+      "ply": 22,
+      "san": "O-O-O",
+      "from": "e1",
+      "to": "c1",
+      "classification": "great"
+    },
+    {
+      "ply": 23,
+      "san": "Rd8",
+      "from": "a8",
+      "to": "d8",
+      "classification": "excellent"
+    },
+    {
+      "ply": 24,
+      "san": "Rxd7",
+      "from": "d1",
+      "to": "d7",
+      "classification": "brilliant"
+    },
+    {
+      "ply": 25,
+      "san": "Rxd7",
+      "from": "d8",
+      "to": "d7",
+      "classification": "best"
+    },
+    {
+      "ply": 26,
+      "san": "Rd1",
+      "from": "h1",
+      "to": "d1",
+      "classification": "great"
+    },
+    {
+      "ply": 27,
+      "san": "Qe6",
+      "from": "e7",
+      "to": "e6",
+      "classification": "good"
+    },
+    {
+      "ply": 28,
+      "san": "Bxd7+",
+      "from": "b5",
+      "to": "d7",
+      "classification": "blunder"
+    },
+    {
+      "ply": 29,
+      "san": "Nxd7",
+      "from": "f6",
+      "to": "d7",
+      "classification": "best"
+    },
+    {
+      "ply": 30,
+      "san": "Qb8+",
+      "from": "b3",
+      "to": "b8",
+      "classification": "brilliant"
+    },
+    {
+      "ply": 31,
+      "san": "Nxb8",
+      "from": "d7",
+      "to": "b8",
+      "classification": "forced"
+    },
+    {
+      "ply": 32,
+      "san": "Rd8#",
+      "from": "d1",
+      "to": "d8",
+      "classification": "best"
+    }
+  ]
+}

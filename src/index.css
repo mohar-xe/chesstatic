@@ -1962,6 +1962,59 @@ i.seg.forced {
   margin: 0 auto;
   padding: 28px 24px 44px;
 }
+.play-lobby-split {
+  max-width: 1160px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 440px);
+  gap: 32px;
+  align-items: center;
+  padding-top: 32px;
+}
+.lobby-board {
+  width: 100%;
+  max-width: 620px;
+  min-width: 0;
+  justify-self: center;
+}
+.demo-board {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: rise 0.55s var(--ease-std) backwards;
+}
+.demo-caption {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  border-radius: var(--r-lg);
+  background: var(--surface-low);
+  border: 1px solid color-mix(in srgb, var(--outline-var) 55%, transparent);
+  font-size: 12.5px;
+  min-width: 0;
+}
+.demo-caption > .msr {
+  font-size: 18px;
+  color: var(--primary);
+  flex: none;
+}
+.demo-caption-title {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.demo-caption-move {
+  font-family: "Roboto Mono", monospace;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--on-variant);
+  white-space: nowrap;
+  flex: none;
+}
+.lobby-options {
+  min-width: 0;
+}
 .lobby-head {
   margin-bottom: 20px;
   animation: rise 0.5s var(--ease-std) backwards;
@@ -2670,6 +2723,11 @@ i.seg.forced {
     grid-template-columns: minmax(0, 704px);
     justify-content: center;
   }
+  .play-lobby-split {
+    grid-template-columns: minmax(0, 560px);
+    justify-content: center;
+    gap: 20px;
+  }
 }
 @media (max-width: 759px) {
   body {
@@ -2683,6 +2741,12 @@ i.seg.forced {
   }
   .bot-grid {
     grid-template-columns: 1fr;
+  }
+  .lobby-board {
+    max-width: 100%;
+  }
+  .play-lobby-split {
+    padding-top: 16px;
   }
   .topbar {
     padding: 0 14px;
