@@ -273,7 +273,7 @@ Roughly **2–3 weeks part-time**, with the spike and app integration as the mai
 
 ## 13. Implementation status (2026-12-19)
 
-- **Data:** Chess.com public API for ASTA579 (58 rated standard games kept out of 76 downloaded), 1,079 train
+- **Data:** Chess.com public API for Rohit (account ASTA579; 58 rated standard games kept out of 76 downloaded), 1,079 train
   positions + 400 chronologically held-out test positions.
 - **Model:** Maia4All-Enriched backbone exported to ONNX with explicit `[batch, 128]` active/opponent embedding
   inputs. Shipped variant: fp16 storage + per-channel dynamic int8 `MatMul`/`Gemm` (7-bit activations,
@@ -284,14 +284,14 @@ Roughly **2–3 weeks part-time**, with the spike and app integration as the mai
 - **Base bot:** `Chesstatic 800` conditioned on the Maia-2 `<1100` embedding (Maia4All-Strength init) on the shared
   backbone. Rating is approximate (not yet gauntlet-calibrated); dedicated 700–900 cohort embedding remains future
   GPU work.
-- **Friend bot (ASTA579):** Maia4All-Prototype init (PMN top-10, `prefix=2000`) + 128-d embedding fitted on CPU with
+- **Friend bot (Rohit, Chess.com account ASTA579):** Maia4All-Prototype init (PMN top-10, `prefix=2000`) + 128-d embedding fitted on CPU with
   40 updates (`lr=0.003`, `anchor=0.01`, `mix=0.25` eval reference). Held-out 400 positions: baseline Maia-2
   43.50% top-1 / 6.645 ppl; prototype init 38.25% / 7.503; fitted embedding (runtime artifact, raw):
   **44.00% top-1 / 70.5% top-3 / 6.339 ppl** (beats prototype init by +5.75 pp and Maia-2 base by +0.5 pp);
   with the 0.25 population mix evaluated at training time: 43.75% / 69.5% / 6.197 ppl (the runtime artifact is the
   raw adapted embedding). Best update was the final update 40, so more updates should still help; full 200-update
   fit and additional friends are pending free GPU runs.
-- **App:** Play opponent picker (Stockfish / Chesstatic 800 / ASTA579), split model download with progress, Cache
+- **App:** Play opponent picker (Stockfish / Chesstatic 800 / Rohit), split model download with progress, Cache
   API reuse (second page load makes no `.part*.bin` network requests), Web Worker ONNX Runtime Web WASM inference,
   automatic Stockfish fallback if the model fails, mobile layout verified, `training/` source scripts and
   `THIRD_PARTY_NOTICES.md` + `public/licenses/` shipped.

@@ -28,14 +28,14 @@ export const MAIA_BOTS: readonly MaiaBotInfo[] = [
     temperature: 1,
   },
   {
-    id: 'asta579',
-    name: 'ASTA579',
+    id: 'rohit',
+    name: 'Rohit',
     kind: 'friend',
     tag: 'Friend bot',
     rating: 475,
     description:
-      'Personal adapter fitted on ASTA579’s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).',
-    file: 'bots/asta579.json',
+      'Personal adapter fitted on Rohit’s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).',
+    file: 'bots/rohit.json',
     temperature: 1,
     games: 58,
   },

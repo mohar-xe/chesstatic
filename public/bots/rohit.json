@@ -1,12 +1,12 @@
 {
-  "id": "asta579",
-  "name": "ASTA579",
+  "id": "rohit",
+  "name": "Rohit",
   "kind": "friend",
   "tag": "Friend bot",
   "method": "Maia4All-Prototype",
   "rating": 475,
   "games": 58,
-  "description": "Personal adapter fitted on ASTA579\u2019s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).",
+  "description": "Personal adapter fitted on Rohit’s recent rated Chess.com games with Maia4All-Prototype (PMN-initialized embedding).",
   "temperature": 1.0,
   "mix": 0.25,
   "prefix": 2000,
@@ -149,5 +149,6 @@
     "mix_top3": 0.695,
     "mix_perplexity": 6.19720105763119
   },
-  "trained_updates": 40
+  "trained_updates": 40,
+  "account": "asta579"
 }
