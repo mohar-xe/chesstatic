@@ -12,10 +12,8 @@ exploration. Every engine runs in the visitor's browser, so game review costs $0
 
 ## Demo
 
-▶ **[Watch the demo video](docs/chesstatic-demo.mp4)** (MP4, 2.6 MB)
-
-<video controls src="docs/chesstatic-demo.mp4" width="100%">
-  <a href="docs/chesstatic-demo.mp4">Open the Chesstatic demo video</a>
+<video autoplay loop muted playsinline controls width="100%">
+  <source src="docs/chesstatic-demo.mp4" type="video/mp4" />
 </video>
 
 ---
