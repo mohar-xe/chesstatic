@@ -165,6 +165,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
       setLeaveOpen(true);
       return;
     }
+    if (stage === 'game') game.abandon();
     setStage('menu');
   }, [homeRequest, stage, snapshot.status]);
 
@@ -180,6 +181,12 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   const confirmLeave = () => {
     setLeaveOpen(false);
     if (game.snapshot.status === 'playing') game.resign();
+    else game.abandon();
+    setStage('menu');
+  };
+
+  const leaveToMenu = () => {
+    game.abandon();
     setStage('menu');
   };
 
@@ -223,6 +230,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   };
 
   const openBotPicker = () => {
+    game.abandon();
     setSelectedKey(
       config.botEnabled
         ? config.botEngine === 'maia'
@@ -645,7 +653,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
             <button
               type="button"
               className="icon-btn ripple compact"
-              onClick={() => setStage('menu')}
+              onClick={leaveToMenu}
               aria-label="Back to play menu"
               title="Play menu"
             >

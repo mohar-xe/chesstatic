@@ -56,6 +56,11 @@ export function getEngine(): UciEngine {
   return engine;
 }
 
+/** Stop an active Stockfish search without creating the engine if it is not loaded. */
+export function stopEngine(): void {
+  engine?.stop();
+}
+
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => {

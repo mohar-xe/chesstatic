@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
-import { getEngine } from '../engine/client';
+import { getEngine, stopEngine } from '../engine/client';
 import { recordFromMove, type MoveRecord } from '../chess/game';
 import { chooseMaiaMove } from '../bots/maia/client';
 import { getMaiaBot, loadBotAdapter } from '../bots/registry';
@@ -80,6 +80,8 @@ export function useChessGame(initial?: Partial<GameConfig>) {
   const chessRef = useRef<Chess>(new Chess());
   /** Bumped whenever a game is reset/undone so stale bot results are dropped. */
   const generationRef = useRef(0);
+  /** True only while this hook owns the active Stockfish search. */
+  const botSearchingRef = useRef(false);
   const [config, setConfig] = useState<GameConfig>({ ...DEFAULT_CONFIG, ...initial });
   const [snapshot, setSnapshot] = useState<GameSnapshot>(() => snapshotOf(chessRef.current));
   const [thinking, setThinking] = useState(false);
@@ -87,17 +89,26 @@ export function useChessGame(initial?: Partial<GameConfig>) {
     (initial?.playerColor ?? DEFAULT_CONFIG.playerColor) === 'w' ? 'white' : 'black',
   );
 
+  /** Drop any pending bot move and stop an active Stockfish search. */
+  const abandon = useCallback(() => {
+    generationRef.current += 1;
+    setThinking(false);
+    if (botSearchingRef.current) {
+      botSearchingRef.current = false;
+      stopEngine();
+    }
+  }, []);
+
   const newGame = useCallback(
     (next?: Partial<GameConfig>) => {
       const merged: GameConfig = { ...config, ...next };
-      generationRef.current += 1;
+      abandon();
       chessRef.current = new Chess();
       setConfig(merged);
-      setThinking(false);
       setOrientation(merged.playerColor === 'w' ? 'white' : 'black');
       setSnapshot(snapshotOf(chessRef.current));
     },
-    [config],
+    [abandon, config],
   );
 
   const tryMove = useCallback(
@@ -120,20 +131,18 @@ export function useChessGame(initial?: Partial<GameConfig>) {
   const undo = useCallback(() => {
     const chess = chessRef.current;
     if (chess.history().length === 0) return;
-    generationRef.current += 1;
-    setThinking(false);
+    abandon();
     chess.undo();
     if (config.botEnabled && chess.turn() !== config.playerColor && chess.history().length > 0) {
       chess.undo();
     }
     setSnapshot(snapshotOf(chess));
-  }, [config.botEnabled, config.playerColor]);
+  }, [abandon, config.botEnabled, config.playerColor]);
 
   const resign = useCallback(() => {
     const chess = chessRef.current;
     if (statusOf(chess).status !== 'playing') return;
-    generationRef.current += 1;
-    setThinking(false);
+    abandon();
     const loser = config.botEnabled ? config.playerColor : chess.turn();
     setSnapshot({
       ...snapshotOf(chess),
@@ -141,7 +150,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
       result: loser === 'w' ? '0-1' : '1-0',
       resultReason: 'Resignation',
     });
-  }, [config.botEnabled, config.playerColor]);
+  }, [abandon, config.botEnabled, config.playerColor]);
 
   const flip = useCallback(() => {
     setOrientation((current) => (current === 'white' ? 'black' : 'white'));
@@ -157,12 +166,11 @@ export function useChessGame(initial?: Partial<GameConfig>) {
       return false;
     }
     if (next.history().length === 0) return false;
-    generationRef.current += 1;
+    abandon();
     chessRef.current = next;
-    setThinking(false);
     setSnapshot(snapshotOf(next));
     return true;
-  }, []);
+  }, [abandon]);
 
   // Bot reply: runs whenever it is the engine's turn in a live game.
   useEffect(() => {
@@ -211,10 +219,12 @@ export function useChessGame(initial?: Partial<GameConfig>) {
           }
         }
         const engine = getEngine();
+        botSearchingRef.current = true;
         const result = await engine.search(snapshot.fen, {
           movetime: botMovetime(config.botSkill),
           skill: config.botSkill,
         });
+        botSearchingRef.current = false;
         const uci = result.bestMove;
         if (!uci) return;
         if (cancelled || generation !== generationRef.current) return;
@@ -229,6 +239,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
       } catch (error) {
         console.error('Bot move failed', error);
       } finally {
+        botSearchingRef.current = false;
         if (!cancelled && generation === generationRef.current) setThinking(false);
       }
     };
@@ -258,5 +269,6 @@ export function useChessGame(initial?: Partial<GameConfig>) {
     flip,
     getPgn,
     loadPgn,
+    abandon,
   };
 }
