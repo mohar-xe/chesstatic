@@ -1,5 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { ACCENTS, type Accent } from '../lib/appearance';
+import { isSoundEnabled, playMoveSound, setSoundEnabled } from '../lib/sounds';
 
 type Props = {
   open: boolean;
@@ -9,6 +10,19 @@ type Props = {
 };
 
 export function SettingsDialog({ open, accent, onAccentChange, onClose }: Props) {
+  const [soundOn, setSoundOn] = useState(isSoundEnabled);
+
+  useEffect(() => {
+    if (open) setSoundOn(isSoundEnabled());
+  }, [open]);
+
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundEnabled(next);
+    setSoundOn(next);
+    if (next) playMoveSound('move');
+  };
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -68,6 +82,25 @@ export function SettingsDialog({ open, accent, onAccentChange, onClose }: Props)
             );
           })}
         </div>
+        <p className="field-label settings-label">Sound</p>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={soundOn}
+          className={`sound-toggle ripple${soundOn ? ' on' : ''}`}
+          onClick={toggleSound}
+        >
+          <span className="sound-toggle-icon msr" aria-hidden="true">
+            {soundOn ? 'volume_up' : 'volume_off'}
+          </span>
+          <span className="sound-toggle-text">
+            <b>Move sounds</b>
+            <span>{soundOn ? 'On · moves, captures, checks' : 'Off'}</span>
+          </span>
+          <span className="toggle-track" aria-hidden="true">
+            <span className="toggle-thumb" />
+          </span>
+        </button>
         <p className="hint">Use the theme button in the top bar to switch between dark and light.</p>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { getEngine, stopEngine } from '../engine/client';
 import { recordFromMove, type MoveRecord } from '../chess/game';
 import { chooseMaiaMove } from '../bots/maia/client';
 import { getMaiaBot, loadBotAdapter } from '../bots/registry';
+import { playMoveSound, type MoveSound } from '../lib/sounds';
 
 export type GameStatus = 'playing' | 'checkmate' | 'stalemate' | 'draw' | 'resigned';
 export type PlayerColor = 'w' | 'b';
@@ -74,6 +75,15 @@ function snapshotOf(chess: Chess): GameSnapshot {
   };
 }
 
+function soundForMove(move: { san: string; promotion?: string; captured?: string }, chess: Chess): MoveSound {
+  if (statusOf(chess).status !== 'playing') return 'end';
+  if (move.promotion) return 'promote';
+  if (move.san.startsWith('O-O')) return 'castle';
+  if (chess.inCheck()) return 'check';
+  if (move.captured) return 'capture';
+  return 'move';
+}
+
 function botMovetime(skill: number): number {
   if (skill <= 3) return 250;
   if (skill <= 10) return 450;
@@ -123,11 +133,12 @@ export function useChessGame(initial?: Partial<GameConfig>) {
       try {
         const move = chess.move({ from, to, promotion });
         if (!move) return false;
+        setSnapshot(snapshotOf(chess));
+        playMoveSound(soundForMove(move, chess));
+        return true;
       } catch {
         return false;
       }
-      setSnapshot(snapshotOf(chess));
-      return true;
     },
     [config.botEnabled, config.playerColor],
   );
@@ -215,6 +226,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
             });
             if (move) {
               setSnapshot(snapshotOf(chess));
+              playMoveSound(soundForMove(move, chess));
               return;
             }
           } catch (error) {
@@ -240,7 +252,10 @@ export function useChessGame(initial?: Partial<GameConfig>) {
           to: uci.slice(2, 4),
           promotion: uci[4] || 'q',
         });
-        if (move) setSnapshot(snapshotOf(chess));
+        if (move) {
+          setSnapshot(snapshotOf(chess));
+          playMoveSound(soundForMove(move, chess));
+        }
       } catch (error) {
         console.error('Bot move failed', error);
       } finally {
