@@ -144,6 +144,11 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
     if (list) list.scrollTop = list.scrollHeight;
   }, [mp.chats.length]);
 
+  // Entering a queue or room replaces the lobby with a new view; start it at the top.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [roomCode, mp.queueTarget]);
+
   useEffect(
     () => () => {
       if (exitTimer.current !== null) window.clearTimeout(exitTimer.current);

@@ -201,6 +201,11 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
     setStage('menu');
   }, [homeRequest, stage, snapshot.status]);
 
+  // Starting a game from a scrolled setup screen must show the board from the top.
+  useEffect(() => {
+    if (stage === 'game') window.scrollTo({ top: 0 });
+  }, [stage]);
+
   useEffect(() => {
     if (!pendingLeave) return;
     const onKeyDown = (event: KeyboardEvent) => {
