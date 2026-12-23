@@ -1,22 +1,13 @@
-# Next step: fix private rooms on the live site
+# Done: private rooms on the live site
 
-Private rooms show "Internal server error" for signed-in players because the live
-D1 database is missing the `player_ratings` and `online_games` tables.
+Applied on 2026-12-23 to the remote D1 database `chesstatic-db`:
 
-Run these commands in the project folder with a logged-in Cloudflare account:
+- `0002_analytics.sql`
+- `0003_multiplayer.sql`
 
-```bash
-npx wrangler login
-npm run db:migrate:remote
-```
+Checks passed:
 
-Confirm `0003_multiplayer.sql` when asked. Then check:
+- `npx wrangler d1 migrations list chesstatic-db --remote` shows no migrations to apply.
+- The tables `player_ratings`, `online_games`, `analytics_salts`, `visitor_days`, and `view_days` exist in the remote database.
 
-```bash
-npx wrangler d1 migrations list chesstatic-db --remote
-```
-
-The migration must not show under "Migrations to be applied". Retry private
-rooms after that. No redeploy is needed.
-
-If the error continues, run `npx wrangler tail` and read the Worker error line.
+No redeploy was needed. If private rooms still fail, run `npx wrangler tail` and read the Worker error line.
