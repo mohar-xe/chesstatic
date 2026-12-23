@@ -14,6 +14,11 @@ export type SavedGame = {
 export type ProfileStats = {
   reviews: number;
   savedGames: number;
+  rating: number;
+  ratingGames: number;
+  wins: number;
+  losses: number;
+  draws: number;
 };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

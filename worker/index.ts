@@ -1,8 +1,13 @@
 import { Hono, type Context } from "hono";
 import { buildStats, checkStatsToken, recordVisit } from "./analytics";
-import { createAuth, type AuthEnv } from "./auth";
+import { createAuth } from "./auth";
+import type { Bindings } from "./env";
+import multiplayer from "./multiplayer";
+import { getPlayerRating } from "./ratings";
 
-type Bindings = AuthEnv & { ASSETS: Fetcher; STATS_TOKEN?: string };
+export { GameRoom } from "./room";
+export { Matchmaker } from "./lobby";
+
 type AppContext = Context<{ Bindings: Bindings }>;
 
 type SavedRow = {
@@ -131,13 +136,14 @@ app.get("/api/profile", async (c) => {
   const user = await requireUser(c);
   if (!user) return c.json({ error: "Unauthorized" }, 401);
 
-  const [reviews, games] = await Promise.all([
+  const [reviews, games, rating] = await Promise.all([
     c.env.DB.prepare("SELECT COUNT(*) AS n FROM saved_games WHERE user_id = ? AND kind = 'review'")
       .bind(user.id)
       .first<{ n: number }>(),
     c.env.DB.prepare("SELECT COUNT(*) AS n FROM saved_games WHERE user_id = ? AND kind = 'game'")
       .bind(user.id)
       .first<{ n: number }>(),
+    getPlayerRating(c.env.DB, user.id),
   ]);
 
   return c.json({
@@ -145,6 +151,11 @@ app.get("/api/profile", async (c) => {
     stats: {
       reviews: Number(reviews?.n ?? 0),
       savedGames: Number(games?.n ?? 0),
+      rating: Math.round(rating.rating),
+      ratingGames: rating.games,
+      wins: rating.wins,
+      losses: rating.losses,
+      draws: rating.draws,
     },
   });
 });
@@ -253,6 +264,9 @@ app.delete("/api/reviews", async (c) => {
   await c.env.DB.prepare("DELETE FROM saved_games WHERE user_id = ? AND kind = 'review'").bind(user.id).run();
   return c.json({ ok: true });
 });
+
+// ---- Realtime multiplayer (Durable Objects) + ratings ----
+app.route("/api/multiplayer", multiplayer);
 
 // ---- Games saved from Play ----
 app.get("/api/games", async (c) => {

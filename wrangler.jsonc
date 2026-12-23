@@ -18,6 +18,18 @@
       "migrations_dir": "migrations"
     }
   ],
+  "durable_objects": {
+    "bindings": [
+      { "name": "GAME_ROOM", "class_name": "GameRoom" },
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1-multiplayer",
+      "new_sqlite_classes": ["GameRoom", "Matchmaker"]
+    }
+  ],
   "observability": {
     "enabled": true
   }

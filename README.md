@@ -6,7 +6,7 @@
 [![Stack](https://img.shields.io/badge/stack-React%2019%20·%20Vite%20·%20Cloudflare%20Workers-blue)](#architecture)
 [![Engines](https://img.shields.io/badge/engines-browser--only-orange)](#why-its-free)
 
-Chesstatic is a chess web app. Play Stockfish, human-like Maia bots, or a friend on the same device. Then review any
+Chesstatic is a chess web app. Play Stockfish, human-like Maia bots, a friend on the same device, or an online opponent. Then review any
 game with accuracy scores, move classifications, an evaluation graph, best-move arrows, and branching variation
 exploration. Every engine runs in the visitor's browser, so game review costs $0 per user.
 
@@ -40,7 +40,15 @@ exploration. Every engine runs in the visitor's browser, so game review costs $0
 - **Three play modes**
   - **Play vs Bots**: pick a bot from card-style options, then choose game mode, colour, and strength.
   - **Two players**: pass-and-play on the same device.
-  - **Multiplayer**: shown as **Coming soon** (realtime rooms are on the roadmap).
+  - **Multiplayer**: realtime online games on Cloudflare Durable Objects.
+  - **Quick match** queues you by time control (3+0, 5+0, 10+0, 15+10) and pairs you with the next player.
+  - **Private rooms** give a 6-character code and invite link (`?room=CODE`) that survives refresh.
+  - **Server-authoritative clocks and rules**: the Durable Object validates every move with `chess.js`, applies
+    increments, stores the game, and wakes on an alarm to flag a player whose time runs out.
+  - **Durable and reconnecting**: room state survives Worker restarts and deploys. Clients reconnect and re-sync
+    automatically; the same seat is restored from the account or a guest id.
+  - **Rated or casual**: signed-in players can play Glicko-2 rated games. A guest in the room makes it casual.
+  - Draw offers, resign, rematch with colour swap, in-game chat, and online rating shown in your profile.
 - **Bots**
   - **Stockfish 17.1 Lite**: seven strength levels from Beginner to full strength.
   - **Chesstatic 800**: shared house bot, Maia4All backbone conditioned on the `<1100` embedding.
@@ -116,9 +124,11 @@ Cloudflare Worker (single deployment; serves the SPA + API)
  ├─ /api/profile        profile + review/saved-game counts
  ├─ /api/reviews        cloud-synced Game Review history
  ├─ /api/games          saved Play games
+ ├─ /api/multiplayer/*  rooms, quick-match queue WebSockets, rating endpoint
  ├─ /api/track          cookieless page-view ping (first-party analytics)
  ├─ /api/stats          admin-only registrations + unique visitors JSON (STATS_TOKEN)
- └─ D1 (SQLite)         auth tables + saved_games + analytics aggregates
+ ├─ Durable Objects     GameRoom (board, clocks, chat, alarm) + Matchmaker (queue)
+ └─ D1 (SQLite)         auth tables + saved_games + player_ratings + online_games + analytics
         │
    Browser (static SPA)
     ├─ chess.js                     rules, PGN/FEN, legal moves
@@ -128,7 +138,7 @@ Cloudflare Worker (single deployment; serves the SPA + API)
         │                           Cache API; per-bot 128-d embedding JSON (~1 KB)
         └─ /bots/*.json             Chesstatic 800 base + friend adapters
         │
-   (Phase 3+) Durable Objects for realtime multiplayer rooms + clocks
+   (Realtime) Durable Objects for multiplayer rooms, clocks, and matchmaking
 ```
 
 ### Why it's free
@@ -153,10 +163,18 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `worker/index.ts` | Hono Worker: Better Auth mount, profile, reviews, saved games, analytics APIs |
 | `worker/auth.ts` | Better Auth config (D1 adapter, email/password, `bio` field, local dev secret) |
 | `worker/analytics.ts` | Cookieless analytics: HMAC visitor IDs (monthly salt), daily aggregates, admin stats |
+| `worker/multiplayer.ts` | Hono routes: room create/info, WebSocket upgrade (origin check, session), queue, rating |
+| `worker/room.ts` | `GameRoom` Durable Object: authoritative rules, clocks + alarm, chat, draw/rematch, finish + ratings |
+| `worker/lobby.ts` | `Matchmaker` Durable Object: quick-match queue with WebSocket hibernation |
+| `worker/glicko2.ts`, `worker/ratings.ts` | Glicko-2 maths and D1 rating ledger |
 | `migrations/0001_initial.sql` | D1 schema for Better Auth tables and `saved_games` |
 | `migrations/0002_analytics.sql` | D1 schema for analytics tables |
+| `migrations/0003_multiplayer.sql` | D1 schema for `player_ratings` and `online_games` |
 | `src/App.tsx` | App shell: tabs, theme accent and dark/light state, settings and account dialogs, brand home action |
 | `src/hooks/useChessGame.ts` | Game state machine, bot turn effect, undo/takeback rules, engine cancellation |
+| `src/hooks/useMultiplayer.ts` | Reconnecting room/queue WebSocket client |
+| `src/components/MultiplayerPanel.tsx` | Multiplayer lobby, quick match, private rooms, online board, clocks, draw/chat |
+| `src/lib/multiplayer.ts` | Shared multiplayer types, guest identity, clock and room-code helpers |
 | `src/engine/` | UCI parser, serialized `UciEngine` client with abort support, Web Worker singleton |
 | `src/bots/registry.ts` | Bot list, rating labels, avatar and adapter JSON loading |
 | `src/bots/maia/` | ONNX Runtime Web session (split download, Cache API, progress) and encode/decode/sample worker |
@@ -259,7 +277,11 @@ npx wrangler secret put STATS_TOKEN          # protects GET /api/stats
 npm run deploy                               # builds dist/ and runs wrangler deploy
 ```
 
-- `wrangler.jsonc` sets `assets.directory = "./dist"`, SPA fallback, and `run_worker_first = ["/api/*"]`.
+- `wrangler.jsonc` sets `assets.directory = "./dist"`, SPA fallback, `run_worker_first = ["/api/*"]`, and the
+  `GAME_ROOM` / `MATCHMAKER` Durable Object bindings. Wrangler applies the Durable Object migration on deploy;
+  run `npm run db:migrate:remote` to add the `0003_multiplayer.sql` rating tables.
+- Online games need WebSockets, which work on the Worker's own domain. A pure static host (Cloudflare Pages, Netlify,
+  Vercel) can still run Play vs Bots, Two players, and Game Review, but not Multiplayer.
 - `BETTER_AUTH_URL` is optional. It is derived from the request origin; set it only for a fixed custom domain.
 - `public/_headers` sets long-lived caching for `/engine/*` and `/assets/*`. Do not add a `/* /index.html 200`
   redirect rule; Workers static assets handles SPA fallback.
@@ -288,7 +310,7 @@ and a daily series with page views, unique visitors, and registrations). Without
 | Workers | 100k requests/day | API |
 | D1 | 5M reads + 100k writes/day, 5 GB | accounts, games, analytics |
 | Workers static assets | unlimited static requests | SPA, engines, models |
-| Durable Objects (SQLite) | 100k requests + 13k GB-s/day | future realtime multiplayer |
+| Durable Objects (SQLite) | 100k requests + 13k GB-s/day | realtime multiplayer rooms + matchmaking |
 | R2 | 10 GB storage | future avatars and PGN archives |
 
 No credit card is required. Stockfish and Maia run on the user's device, so there is no server-side analysis bill.
@@ -302,7 +324,7 @@ No credit card is required. Stockfish and Maia run on the user's device, so ther
 | **UI** | Material 3 redesign, accent themes, dark/light, custom SVG pieces, mobile nav, lobby demo board | Live |
 | **P2** | Accounts, profiles, synced reviews, saved games (Worker + D1 + Better Auth) | Built |
 | **Review+** | Variation exploration with live Stockfish evaluation | Live |
-| **P3** | Realtime multiplayer: Durable Object rooms, clocks, matchmaking, Glicko-2, chat | Next |
+| **P3** | Realtime multiplayer: Durable Object rooms, clocks, matchmaking, Glicko-2, chat | Built |
 | **P4** | Puzzles: Lichess CC0 puzzle database, Puzzle Rush, puzzle rating | Planned |
 | **P5** | Lessons, insights/stats, friends and clubs, PWA polish | Planned |
 | **Later** | Entitlement flags for gated features (no payments needed) | Planned |

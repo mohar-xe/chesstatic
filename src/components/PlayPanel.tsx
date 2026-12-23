@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { BoardArea } from './BoardArea';
 import { MoveList } from './MoveList';
 import { DemoBoard } from './DemoBoard';
+import { MultiplayerPanel } from './MultiplayerPanel';
 import { MiniPiece } from './pieces';
 import { formatRelativeDate } from './classification';
 import { useChessGame, type BotEngineKind, type GameMode, type PlayerColor } from '../hooks/useChessGame';
@@ -17,6 +18,7 @@ import { MAIA_BOTS, botRatingLabel, getMaiaBot } from '../bots/registry';
 import type { AppUser } from '../lib/authClient';
 import { deleteCloudGame, fetchSavedGames, saveCloudGame, type SavedGame } from '../lib/cloud';
 import { snack } from '../lib/toast';
+import { ROOM_CODE_RE } from '../lib/multiplayer';
 
 const BOT_LEVELS = [
   { label: 'Beginner', skill: 0 },
@@ -28,7 +30,7 @@ const BOT_LEVELS = [
   { label: 'Full strength', skill: 20 },
 ];
 
-type Stage = 'menu' | 'bots' | 'game';
+type Stage = 'menu' | 'bots' | 'game' | 'multi';
 type LeaveAction = 'home' | 'rematch' | 'bots';
 
 function leaveCopy(action: Exclude<LeaveAction, never>) {
@@ -137,7 +139,12 @@ function PlayerStrip({ side, name, tag, tagClass, sub, status, active, avatar, a
 export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Props) {
   const game = useChessGame();
   const engineStatus = useEngineStatus();
-  const [stage, setStage] = useState<Stage>('menu');
+  const [pendingRoom, setPendingRoom] = useState<string | null>(() => {
+    const raw = new URLSearchParams(window.location.search).get('room');
+    const code = raw?.trim().toUpperCase() ?? '';
+    return ROOM_CODE_RE.test(code) ? code : null;
+  });
+  const [stage, setStage] = useState<Stage>(() => (pendingRoom ? 'multi' : 'menu'));
   const [pendingLeave, setPendingLeave] = useState<LeaveAction | null>(null);
   const [colorPref, setColorPref] = useState<'w' | 'b' | 'random'>('w');
   const [skill, setSkill] = useState(3);
@@ -185,6 +192,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   useEffect(() => {
     if (homeRequest === homeHandledRef.current) return;
     homeHandledRef.current = homeRequest;
+    if (stage === 'multi') return;
     if (stage === 'game' && snapshot.status === 'playing') {
       setPendingLeave('home');
       return;
@@ -481,16 +489,16 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
                 chevron_right
               </span>
             </button>
-            <button type="button" className="card mode-card is-soon" disabled aria-disabled="true">
+            <button type="button" className="card mode-card ripple" onClick={() => setStage('multi')}>
               <span className="mode-icon" aria-hidden="true">
                 <span className="msr">groups</span>
               </span>
               <span className="mode-body">
-                <span className="mode-name">
-                  Multiplayer
-                  <span className="tag soon">Coming soon</span>
-                </span>
-                <span className="mode-desc">Play a friend online in real time.</span>
+                <span className="mode-name">Multiplayer</span>
+                <span className="mode-desc">Play a friend or a random opponent online in real time.</span>
+              </span>
+              <span className="msr mode-arrow" aria-hidden="true">
+                chevron_right
               </span>
             </button>
           </div>
@@ -693,6 +701,22 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
           </div>
         )}
       </div>
+    );
+  }
+
+  if (stage === 'multi') {
+    return (
+      <MultiplayerPanel
+        user={user}
+        initialRoom={pendingRoom}
+        homeRequest={homeRequest}
+        onBack={() => {
+          setPendingRoom(null);
+          setStage('menu');
+        }}
+        onRequireAuth={onRequireAuth}
+        onReview={onReview}
+      />
     );
   }
 

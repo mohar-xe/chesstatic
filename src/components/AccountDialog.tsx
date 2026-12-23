@@ -208,6 +208,17 @@ export function AccountDialog({ open, user, onClose, onAuthChanged }: Props) {
                 <b>{stats ? stats.savedGames : '—'}</b>
                 <small>Saved games</small>
               </div>
+              <div className="account-stat">
+                <span className="msr" aria-hidden="true">
+                  emoji_events
+                </span>
+                <b>{stats ? stats.rating : '—'}</b>
+                <small>
+                  {stats && stats.ratingGames > 0
+                    ? `Rating · ${stats.wins}W ${stats.losses}L ${stats.draws}D`
+                    : 'Online rating'}
+                </small>
+              </div>
             </div>
 
             <form onSubmit={saveProfile} className="account-form">
