@@ -42,6 +42,7 @@ export default function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [homeRequest, setHomeRequest] = useState(0);
+  const [gameActive, setGameActive] = useState(false);
   const engineStatus = useEngineStatus();
   const jobIdRef = useRef(0);
   const { data: session, refetch } = authClient.useSession();
@@ -99,6 +100,11 @@ export default function App() {
   }, []);
 
   const selectTab = (next: Tab) => {
+    // No analysis while a game is live: finish or resign the game first.
+    if (next === 'review' && gameActive) {
+      snack('Finish the game before you use Game Review');
+      return;
+    }
     setTab(next);
     window.scrollTo({ top: 0 });
   };
@@ -142,6 +148,8 @@ export default function App() {
             aria-selected={tab === 'review'}
             className={`tab ripple${tab === 'review' ? ' active' : ''}`}
             onClick={() => selectTab('review')}
+            disabled={gameActive}
+            title={gameActive ? 'Finish the game before you use Game Review' : undefined}
           >
             <span className="msr fill" aria-hidden="true">
               query_stats
@@ -220,6 +228,7 @@ export default function App() {
             homeRequest={homeRequest}
             onRequireAuth={() => setAccountOpen(true)}
             onReview={handleReview}
+            onActiveGameChange={setGameActive}
           />
         </div>
         <div className="tab-panel" hidden={tab !== 'review'}>
@@ -255,6 +264,8 @@ export default function App() {
           className={`bnav-item ripple${tab === 'review' ? ' active' : ''}`}
           onClick={() => selectTab('review')}
           aria-current={tab === 'review' ? 'page' : undefined}
+          disabled={gameActive}
+          title={gameActive ? 'Finish the game before you use Game Review' : undefined}
         >
           <span className="bnav-pill">
             <span className="msr fill" aria-hidden="true">

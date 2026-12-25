@@ -3,8 +3,11 @@ import { Chess } from 'chess.js';
 import { BoardArea } from './BoardArea';
 import { MoveList } from './MoveList';
 import { MiniPiece } from './pieces';
+import { EvalBar } from './EvalBar';
+import { EvalToggle } from './EvalToggle';
 import { importPlayedMoves, type GameImport } from '../chess/game';
 import { useMultiplayer } from '../hooks/useMultiplayer';
+import { useLiveEval } from '../hooks/useLiveEval';
 import type { AppUser } from '../lib/authClient';
 import {
   formatClock,
@@ -31,6 +34,8 @@ type Props = {
   onBack: () => void;
   onRequireAuth?: () => void;
   onReview: (run: GameImport, label: string) => void;
+  /** Reports whether a live online game is in progress, to lock Game Review. */
+  onActiveGameChange?: (active: boolean) => void;
 };
 
 type StripProps = {
@@ -70,7 +75,7 @@ function resultHeadline(state: RoomState): string {
   return winner === state.you ? 'You won' : 'You lost';
 }
 
-export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, onRequireAuth, onReview }: Props) {
+export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, onRequireAuth, onReview, onActiveGameChange }: Props) {
   const mp = useMultiplayer(user);
   const { enterRoom } = mp;
   const [tcIndex, setTcIndex] = useState(1);
@@ -80,6 +85,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   const [chatText, setChatText] = useState('');
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [myRating, setMyRating] = useState<number | null>(null);
+  const [evalBar, setEvalBar] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const chatListRef = useRef<HTMLDivElement | null>(null);
   const exitTimer = useRef<number | null>(null);
@@ -93,6 +99,9 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   const received = mp.state;
   const state = received?.state ?? null;
   const myColor: Color = state?.you ?? 'w';
+  // Evaluation bar is only available in casual games and only if chosen before the match.
+  const liveEvalEnabled = evalBar && Boolean(state && !state.rated && state.status === 'playing');
+  const liveEval = useLiveEval(liveEvalEnabled, state?.fen ?? '', false);
 
   // Join a room shared by link (/play?room=CODE) or passed in by the parent.
   useEffect(() => {
@@ -148,6 +157,12 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [roomCode, mp.queueTarget]);
+
+  const liveGame = Boolean(roomCode && state?.status === 'playing');
+  useEffect(() => {
+    onActiveGameChange?.(liveGame);
+  }, [liveGame, onActiveGameChange]);
+  useEffect(() => () => onActiveGameChange?.(false), [onActiveGameChange]);
 
   useEffect(
     () => () => {
@@ -375,6 +390,8 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
               )}
             </div>
 
+            {!effectiveRated && <EvalToggle checked={evalBar} onChange={setEvalBar} />}
+
             <div className="play-actions mp-actions">
               <button type="button" className="btn-filled ripple" onClick={startQuickMatch}>
                 <span className="msr" aria-hidden="true">
@@ -528,6 +545,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
           </span>
           <h2 className="card-title">Waiting for your opponent…</h2>
           <p className="muted">You play {state.you === 'w' ? 'White' : 'Black'}. Send the code or link to a friend.</p>
+          {!state.rated && <EvalToggle checked={evalBar} onChange={setEvalBar} />}
           <div className="room-code-row">
             <span className="room-code">{state.code}</span>
             <button type="button" className="btn-tonal ripple" onClick={() => void copyText(state.code, 'Room code copied')}>
@@ -581,6 +599,10 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
 
   const handleReview = () => {
     if (!state || state.moves.length === 0) return;
+    if (state.status === 'playing') {
+      snack('Finish the game before you analyze it');
+      return;
+    }
     onReview(importPlayedMoves(state.moves), `Online game vs ${oppSeat?.name ?? 'opponent'}`);
   };
 
@@ -598,6 +620,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
               status={!finished && state.turn === oppColor ? 'to move' : ''}
             />
             <div className="board-row">
+              {liveEvalEnabled && <EvalBar evaluation={liveEval} orientation={orientation} />}
               <div className="board-wrap">
                 <BoardArea
                   fen={state.fen}
@@ -773,14 +796,21 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
               type="button"
               className="btn-filled ripple"
               onClick={handleReview}
-              disabled={state.moves.length < 2}
-              title={state.moves.length < 2 ? 'Play a few moves first' : undefined}
+              disabled={playing || state.moves.length < 2}
+              title={
+                playing
+                  ? 'Finish the game to analyze it'
+                  : state.moves.length < 2
+                    ? 'Play a few moves first'
+                    : undefined
+              }
             >
               <span className="msr" aria-hidden="true">
-                auto_awesome
+                {playing ? 'lock' : 'auto_awesome'}
               </span>
               Analyze this game
             </button>
+            {playing && <p className="hint">Game Review unlocks when the game ends.</p>}
           </div>
 
           <div className="card chat-card">

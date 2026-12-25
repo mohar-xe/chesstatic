@@ -511,8 +511,13 @@ select:focus-visible {
   background: var(--secondary-container);
   color: var(--on-secondary-container);
 }
-.tab:hover:not(.active) {
+.tab:hover:not(.active):not(:disabled) {
   color: var(--on-surface);
+}
+.tab:disabled,
+.bnav-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 .chip {
   display: inline-flex;

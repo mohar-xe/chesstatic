@@ -23,6 +23,8 @@ export type GameConfig = {
   /** Selected Maia bot id when botEngine === 'maia'. */
   maiaBotId: string | null;
   gameMode: GameMode;
+  /** Casual aid: show the evaluation bar during a Friendly game. */
+  showEval: boolean;
 };
 
 export type GameSnapshot = {
@@ -44,6 +46,7 @@ const DEFAULT_CONFIG: GameConfig = {
   botEngine: 'stockfish',
   maiaBotId: 'chesstatic-800',
   gameMode: 'professional',
+  showEval: false,
 };
 
 function statusOf(chess: Chess): Pick<GameSnapshot, 'status' | 'result' | 'resultReason'> {

@@ -3,9 +3,12 @@ import { BoardArea } from './BoardArea';
 import { MoveList } from './MoveList';
 import { DemoBoard } from './DemoBoard';
 import { MultiplayerPanel } from './MultiplayerPanel';
+import { EvalBar } from './EvalBar';
+import { EvalToggle } from './EvalToggle';
 import { MiniPiece } from './pieces';
 import { formatRelativeDate } from './classification';
 import { useChessGame, type BotEngineKind, type GameMode, type PlayerColor } from '../hooks/useChessGame';
+import { useLiveEval } from '../hooks/useLiveEval';
 import { importPlayedMoves, type GameImport } from '../chess/game';
 import { useEngineStatus } from '../engine/client';
 import {
@@ -30,7 +33,7 @@ const BOT_LEVELS = [
   { label: 'Full strength', skill: 20 },
 ];
 
-type Stage = 'menu' | 'bots' | 'game' | 'multi';
+type Stage = 'menu' | 'bots' | 'local' | 'game' | 'multi';
 type LeaveAction = 'home' | 'rematch' | 'bots';
 
 function leaveCopy(action: Exclude<LeaveAction, never>) {
@@ -102,6 +105,8 @@ type Props = {
   user: AppUser | null;
   onRequireAuth: () => void;
   onReview: (run: GameImport, label: string) => void;
+  /** Reports whether a live game is in progress, to lock Game Review. */
+  onActiveGameChange?: (active: boolean) => void;
   /** Incremented by the topbar brand to request the home screen. */
   homeRequest?: number;
 };
@@ -136,7 +141,7 @@ function PlayerStrip({ side, name, tag, tagClass, sub, status, active, avatar, a
   );
 }
 
-export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Props) {
+export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, homeRequest = 0 }: Props) {
   const game = useChessGame();
   const engineStatus = useEngineStatus();
   const [pendingRoom, setPendingRoom] = useState<string | null>(() => {
@@ -149,11 +154,13 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   const [colorPref, setColorPref] = useState<'w' | 'b' | 'random'>('w');
   const [skill, setSkill] = useState(3);
   const [gameMode, setGameMode] = useState<GameMode>('professional');
+  const [evalBar, setEvalBar] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const maia = useMaiaState();
   const [copied, setCopied] = useState(false);
   const [savedGames, setSavedGames] = useState<SavedGame[]>([]);
   const [savingGame, setSavingGame] = useState(false);
+  const [multiActive, setMultiActive] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const homeHandledRef = useRef(homeRequest);
   const userId = user?.id ?? null;
@@ -184,6 +191,9 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   }, [userId]);
 
   const { snapshot, config, thinking, orientation } = game;
+  const liveEvalEnabled =
+    stage === 'game' && config.showEval && (!config.botEnabled || config.gameMode === 'friendly');
+  const liveEval = useLiveEval(liveEvalEnabled, snapshot.fen, config.botEnabled && thinking);
   const gameOver = snapshot.status !== 'playing';
   const selectedOption = findOption(selectedKey);
   const activeMaiaBot = config.botEnabled && config.botEngine === 'maia' ? getMaiaBot(config.maiaBotId) : null;
@@ -205,6 +215,12 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   useEffect(() => {
     if (stage === 'game') window.scrollTo({ top: 0 });
   }, [stage]);
+
+  const liveGame = (stage === 'game' && snapshot.status === 'playing') || (stage === 'multi' && multiActive);
+  useEffect(() => {
+    onActiveGameChange?.(liveGame);
+  }, [liveGame, onActiveGameChange]);
+  useEffect(() => () => onActiveGameChange?.(false), [onActiveGameChange]);
 
   useEffect(() => {
     if (!pendingLeave) return;
@@ -277,12 +293,13 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
       botEngine: selectedOption.engine,
       maiaBotId: selectedOption.maiaBotId,
       gameMode,
+      showEval: gameMode === 'friendly' ? evalBar : false,
     });
     setStage('game');
   };
 
   const startLocalGame = () => {
-    game.newGame({ botEnabled: false, playerColor: 'w', gameMode: 'friendly' });
+    game.newGame({ botEnabled: false, playerColor: 'w', gameMode: 'friendly', showEval: evalBar });
     setStage('game');
   };
 
@@ -295,6 +312,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
       botEngine: config.botEngine,
       maiaBotId: config.maiaBotId,
       gameMode: config.gameMode,
+      showEval: config.showEval,
     });
   };
 
@@ -324,6 +342,10 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
   const checkSuffix = !gameOver && snapshot.inCheck ? ' · Check!' : '';
 
   const handleReview = () => {
+    if (snapshot.status === 'playing') {
+      snack('Finish the game before you analyze it');
+      return;
+    }
     onReview(importPlayedMoves(snapshot.moves), 'Your game');
   };
 
@@ -482,7 +504,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
                 chevron_right
               </span>
             </button>
-            <button type="button" className="card mode-card ripple" onClick={startLocalGame}>
+            <button type="button" className="card mode-card ripple" onClick={() => setStage('local')}>
               <span className="mode-icon" aria-hidden="true">
                 <span className="msr">sports_esports</span>
               </span>
@@ -660,6 +682,9 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
                   ? 'Takebacks allowed — undo your move and the bot’s reply.'
                   : 'No takebacks — undo is disabled.'}
               </p>
+              {gameMode === 'friendly' && (
+                <EvalToggle checked={evalBar} onChange={setEvalBar} />
+              )}
             </div>
 
             <div className="field-stack">
@@ -709,6 +734,43 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
     );
   }
 
+  if (stage === 'local') {
+    return (
+      <div className="play-lobby">
+        <header className="lobby-head lobby-head-row">
+          <button
+            type="button"
+            className="icon-btn ripple"
+            onClick={() => setStage('menu')}
+            aria-label="Back to play menu"
+            title="Back"
+          >
+            <span className="msr" aria-hidden="true">
+              arrow_back
+            </span>
+          </button>
+          <div>
+            <h1 className="lobby-title">Two players</h1>
+            <p className="lobby-sub">Pass and play with a friend on this device.</p>
+          </div>
+        </header>
+
+        <div className="card setup-card">
+          <p className="bot-desc">
+            White moves first. Takebacks are allowed in this casual game.
+          </p>
+          <EvalToggle checked={evalBar} onChange={setEvalBar} />
+          <button type="button" className="btn-filled ripple" onClick={startLocalGame}>
+            <span className="msr" aria-hidden="true">
+              sports_esports
+            </span>
+            Start game
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (stage === 'multi') {
     return (
       <MultiplayerPanel
@@ -721,6 +783,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
         }}
         onRequireAuth={onRequireAuth}
         onReview={onReview}
+        onActiveGameChange={setMultiActive}
       />
     );
   }
@@ -732,6 +795,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
         <div className="stack">
           <PlayerStrip {...stripFor(topSide)} />
           <div className="board-row">
+            {liveEvalEnabled && <EvalBar evaluation={liveEval} orientation={orientation} />}
             <div className="board-wrap">
               <BoardArea
                 fen={snapshot.fen}
@@ -902,14 +966,23 @@ export function PlayPanel({ user, onRequireAuth, onReview, homeRequest = 0 }: Pr
             type="button"
             className="btn-filled ripple"
             onClick={handleReview}
-            disabled={snapshot.moves.length < 2}
-            title={snapshot.moves.length < 2 ? 'Play a few moves first' : undefined}
+            disabled={snapshot.status === 'playing' || snapshot.moves.length < 2}
+            title={
+              snapshot.status === 'playing'
+                ? 'Finish the game to analyze it'
+                : snapshot.moves.length < 2
+                  ? 'Play a few moves first'
+                  : undefined
+            }
           >
             <span className="msr" aria-hidden="true">
-              auto_awesome
+              {snapshot.status === 'playing' ? 'lock' : 'auto_awesome'}
             </span>
             Analyze this game
           </button>
+          {snapshot.status === 'playing' && (
+            <p className="hint">Game Review unlocks when the game ends.</p>
+          )}
         </div>
 
         {user && (
