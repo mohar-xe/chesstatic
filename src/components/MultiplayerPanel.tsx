@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Chess } from 'chess.js';
 import { BoardArea } from './BoardArea';
+import { BlindMoveInput } from './BlindMoveInput';
+import { BlindToggle } from './BlindToggle';
 import { MoveList } from './MoveList';
 import { MiniPiece } from './pieces';
 import { EvalBar } from './EvalBar';
@@ -86,6 +88,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [myRating, setMyRating] = useState<number | null>(null);
   const [evalBar, setEvalBar] = useState(false);
+  const [blindMode, setBlindMode] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const chatListRef = useRef<HTMLDivElement | null>(null);
   const exitTimer = useRef<number | null>(null);
@@ -100,7 +103,8 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   const state = received?.state ?? null;
   const myColor: Color = state?.you ?? 'w';
   // Evaluation bar is only available in casual games and only if chosen before the match.
-  const liveEvalEnabled = evalBar && Boolean(state && !state.rated && state.status === 'playing');
+  const liveEvalEnabled =
+    !blindMode && evalBar && Boolean(state && !state.rated && state.status === 'playing');
   const liveEval = useLiveEval(liveEvalEnabled, state?.fen ?? '', false);
 
   // Join a room shared by link (/play?room=CODE) or passed in by the parent.
@@ -391,6 +395,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
             </div>
 
             {!effectiveRated && <EvalToggle checked={evalBar} onChange={setEvalBar} />}
+            <BlindToggle checked={blindMode} onChange={setBlindMode} />
 
             <div className="play-actions mp-actions">
               <button type="button" className="btn-filled ripple" onClick={startQuickMatch}>
@@ -546,6 +551,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
           <h2 className="card-title">Waiting for your opponent…</h2>
           <p className="muted">You play {state.you === 'w' ? 'White' : 'Black'}. Send the code or link to a friend.</p>
           {!state.rated && <EvalToggle checked={evalBar} onChange={setEvalBar} />}
+          <BlindToggle checked={blindMode} onChange={setBlindMode} />
           <div className="room-code-row">
             <span className="room-code">{state.code}</span>
             <button type="button" className="btn-tonal ripple" onClick={() => void copyText(state.code, 'Room code copied')}>
@@ -620,20 +626,52 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
               status={!finished && state.turn === oppColor ? 'to move' : ''}
             />
             <div className="board-row">
-              {liveEvalEnabled && <EvalBar evaluation={liveEval} orientation={orientation} />}
-              <div className="board-wrap">
-                <BoardArea
-                  fen={state.fen}
-                  orientation={orientation}
-                  interactive={myTurn}
-                  movableColor={myColor}
-                  lastMove={lastMove}
-                  lastMoveSan={lastMoveSan}
-                  lastMovePly={state.moves.length - 1}
-                  onMove={handleBoardMove}
-                  onReviewFinish={handleReview}
-                />
-              </div>
+              {blindMode ? (
+                <div className="blind-panel card">
+                  <div className="blind-head">
+                    <span className="blind-badge">
+                      <span className="msr" aria-hidden="true">
+                        visibility_off
+                      </span>
+                      Blindfold
+                    </span>
+                    <span className="muted small">Board hidden — play by move notation</span>
+                  </div>
+                  <p className="blind-lastmove">
+                    {state.moves.length > 0 ? (
+                      <>
+                        Last move: <b>{lastMoveSan ?? state.moves[state.moves.length - 1]?.san}</b>
+                      </>
+                    ) : (
+                      'No moves yet. Start with a move such as e4 or Nf3.'
+                    )}
+                  </p>
+                  <BlindMoveInput
+                    key={state.fen}
+                    fen={state.fen}
+                    active={myTurn}
+                    onMove={handleBoardMove}
+                    inactiveHint={finished ? 'Game over.' : 'Waiting for your opponent…'}
+                  />
+                </div>
+              ) : (
+                <>
+                  {liveEvalEnabled && <EvalBar evaluation={liveEval} orientation={orientation} />}
+                  <div className="board-wrap">
+                    <BoardArea
+                      fen={state.fen}
+                      orientation={orientation}
+                      interactive={myTurn}
+                      movableColor={myColor}
+                      lastMove={lastMove}
+                      lastMoveSan={lastMoveSan}
+                      lastMovePly={state.moves.length - 1}
+                      onMove={handleBoardMove}
+                      onReviewFinish={handleReview}
+                    />
+                  </div>
+                </>
+              )}
             </div>
             <OnlineStrip
               side={myColor}
@@ -698,6 +736,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
                 {timeControlLabel(state.initialMs, state.incrementMs)} · You play {myColor === 'w' ? 'White' : 'Black'}
                 {' · '}
                 Room {state.code}
+                {blindMode ? ' · Blindfold' : ''}
               </p>
             </div>
 

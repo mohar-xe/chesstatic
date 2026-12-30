@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BoardArea } from './BoardArea';
 import { BlindMoveInput } from './BlindMoveInput';
+import { BlindToggle } from './BlindToggle';
 import { MoveList } from './MoveList';
 import { DemoBoard } from './DemoBoard';
 import { MultiplayerPanel } from './MultiplayerPanel';
@@ -100,30 +101,6 @@ const BOT_OPTIONS: readonly BotOption[] = [
 
 function findOption(key: string | null): BotOption | null {
   return BOT_OPTIONS.find((option) => option.key === key) ?? null;
-}
-
-/** Pre-game switch: hide the board and enter moves by typing chess notation. */
-function BlindToggle({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      className={`sound-toggle blind-toggle ripple${checked ? ' on' : ''}`}
-      onClick={() => onChange(!checked)}
-    >
-      <span className="sound-toggle-icon msr" aria-hidden="true">
-        visibility_off
-      </span>
-      <span className="sound-toggle-text">
-        <b>Blindfold mode</b>
-        <span>{checked ? 'On · board hidden, type your moves' : 'Off · board is shown'}</span>
-      </span>
-      <span className="toggle-track" aria-hidden="true">
-        <span className="toggle-thumb" />
-      </span>
-    </button>
-  );
 }
 
 type Props = {
@@ -533,25 +510,6 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               <span className="mode-body">
                 <span className="mode-name">Play vs Bots</span>
                 <span className="mode-desc">Play Stockfish or human-like bots at different ratings.</span>
-              </span>
-              <span className="msr mode-arrow" aria-hidden="true">
-                chevron_right
-              </span>
-            </button>
-            <button
-              type="button"
-              className="card mode-card ripple"
-              onClick={() => {
-                setBlindMode(true);
-                setStage('bots');
-              }}
-            >
-              <span className="mode-icon" aria-hidden="true">
-                <span className="msr">visibility_off</span>
-              </span>
-              <span className="mode-body">
-                <span className="mode-name">Blindfold</span>
-                <span className="mode-desc">Play without seeing the board — type your moves.</span>
               </span>
               <span className="msr mode-arrow" aria-hidden="true">
                 chevron_right

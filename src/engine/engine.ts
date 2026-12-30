@@ -12,6 +12,8 @@ import {
 export interface EngineTransport {
   send(command: string): void;
   onLine(handler: (line: string) => void): void;
+  /** Report a fatal transport error (worker failed to load or crashed). */
+  onError?(handler: (error: Error) => void): void;
   terminate(): void;
 }
 
@@ -82,10 +84,12 @@ export class UciEngine {
   private disposed = false;
   private options = { skill: 20, multipv: 1 };
   private initError: Error | null = null;
+  private failure: Error | null = null;
 
   constructor(transport: EngineTransport) {
     this.transport = transport;
     transport.onLine((line) => this.handleLine(line));
+    transport.onError?.((error) => this.handleFailure(error));
     this.ready = this.init();
     // Avoid unhandled rejection warnings if nobody awaits `ready` directly.
     this.ready.catch(() => undefined);
@@ -95,9 +99,16 @@ export class UciEngine {
     return this.options.skill;
   }
 
+  /** True after a fatal worker error; the client should create a new engine. */
+  get failed(): boolean {
+    return this.failure !== null;
+  }
+
   private async init(): Promise<void> {
     try {
-      await this.sendAndWait('uci', (line) => line.trim() === 'uciok', 15_000, 'Engine did not answer "uci".');
+      // First start downloads the ~7 MB WASM file, which can take a while on slow
+      // mobile connections. A worker error rejects this wait immediately.
+      await this.sendAndWait('uci', (line) => line.trim() === 'uciok', 60_000, 'Engine did not answer "uci".');
       this.transport.send('setoption name Threads value 1');
       this.transport.send('setoption name Hash value 32');
       this.transport.send('setoption name Skill Level value 20');
@@ -124,6 +135,24 @@ export class UciEngine {
       this.waiters.push({ test, resolve, reject, timer });
       this.transport.send(command);
     });
+  }
+
+  /** Reject everything in flight when the worker dies, so callers do not hang. */
+  private handleFailure(error: Error): void {
+    if (this.failure) return;
+    this.failure = error;
+    if (!this.initError) this.initError = error;
+    for (const waiter of this.waiters.splice(0)) {
+      clearTimeout(waiter.timer);
+      waiter.reject(error);
+    }
+    const active = this.activeSearch;
+    if (active) {
+      clearTimeout(active.timer);
+      detachAbort(active);
+      this.activeSearch = null;
+      active.reject(error);
+    }
   }
 
   private handleLine(raw: string): void {
@@ -193,6 +222,7 @@ export class UciEngine {
 
   private async runSearch(fen: string, opts: SearchOptions): Promise<SearchResult> {
     await this.ready;
+    if (this.failure) throw this.failure;
     if (this.disposed) throw new Error('Engine has been disposed.');
     if (opts.signal?.aborted) throw new Error('Search aborted');
 

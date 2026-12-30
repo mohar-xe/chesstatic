@@ -60,10 +60,10 @@ exploration. Every engine runs in the visitor's browser, so game review costs $0
   - **Professional**: no takebacks; Undo is disabled.
   - **Friendly**: takebacks allowed; Undo takes back your move and the bot's reply. Local two-player games are
     Friendly.
-  - **Blindfold**: hide the board and enter moves by typing chess notation (SAN like `Nf3` or `O-O`, or UCI
-    like `e2e4`). Closest legal moves appear as you type; Enter plays the highlighted match. Turns off the
-    evaluation bar and Flip. Move matching lives in `src/chess/blind.ts`, so voice input can feed transcripts
-    into the same path later.
+- **Blindfold toggle**: a switch inside Play vs Bots, Two players, and Multiplayer setup. It hides the board,
+  turns off the evaluation bar and Flip, and lets players enter moves by typing chess notation (SAN like `Nf3` or
+  `O-O`, or UCI like `e2e4`). Closest legal moves appear as you type; Enter plays the highlighted match. Move
+  matching lives in `src/chess/blind.ts`, so voice input can feed transcripts into the same path later.
 - **Rules and controls**: full `chess.js` rules, drag or click-to-move, legal-move dots, capture rings, check and
   last-move highlights, promotion picker with underpromotion, checkmate/stalemate/threefold/50-move/insufficient
   material detection, flip board, copy PGN, resign, and save a game to your account.

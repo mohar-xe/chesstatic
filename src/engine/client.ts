@@ -17,8 +17,12 @@ class WorkerTransport implements EngineTransport {
     this.worker.onmessage = (event: MessageEvent) => {
       handler(typeof event.data === 'string' ? event.data : String(event.data));
     };
+  }
+
+  onError(handler: (error: Error) => void): void {
     this.worker.onerror = (event: ErrorEvent) => {
       console.error('[stockfish worker]', event.message);
+      handler(new Error(event.message || 'Engine worker failed to load.'));
     };
   }
 
@@ -44,13 +48,27 @@ function setStatus(next: EngineStatus): void {
  * actually needs it (first bot move or first analysis).
  */
 export function getEngine(): UciEngine {
+  if (engine?.failed) {
+    engine.dispose();
+    engine = null;
+  }
   if (!engine) {
     const base = import.meta.env.BASE_URL || '/';
-    engine = new UciEngine(new WorkerTransport(`${base}engine/stockfish-lite-single.js`));
+    const next = new UciEngine(new WorkerTransport(`${base}engine/stockfish-lite-single.js`));
+    engine = next;
     setStatus('loading');
-    engine.ready.then(
-      () => setStatus('ready'),
-      () => setStatus('error'),
+    next.ready.then(
+      () => {
+        if (engine === next) setStatus('ready');
+      },
+      () => {
+        // Drop the dead engine so the next attempt starts a fresh worker
+        // instead of failing forever with the same error.
+        if (engine !== next) return;
+        engine = null;
+        setStatus('error');
+        next.dispose();
+      },
     );
   }
   return engine;
