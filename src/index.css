@@ -3058,6 +3058,154 @@ i.seg.forced {
 }
 
 /* ============================================================
+   BLINDFOLD MODE
+   ============================================================ */
+.blind-toggle {
+  margin-bottom: 10px;
+}
+.blind-panel {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+  min-height: 300px;
+  padding: 24px;
+}
+.blind-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.blind-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: var(--r-full);
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface-c));
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 700;
+}
+.blind-badge .msr {
+  font-size: 16px;
+}
+.blind-lastmove {
+  margin: 0;
+  font-size: 14px;
+  color: var(--on-variant);
+}
+.blind-lastmove b {
+  color: var(--on-surface);
+  font-family: "Roboto Mono", ui-monospace, monospace;
+}
+.blind-input {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.blind-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.blind-input-icon {
+  position: absolute;
+  left: 14px;
+  font-size: 20px;
+  color: var(--on-variant);
+  pointer-events: none;
+}
+.blind-field {
+  width: 100%;
+  height: 52px;
+  padding: 0 16px 0 44px;
+  border-radius: var(--r-md);
+  border: 1.5px solid var(--outline-var);
+  background: var(--surface-c);
+  color: var(--on-surface);
+  font-family: "Roboto Mono", ui-monospace, monospace;
+  font-size: 17px;
+  font-weight: 600;
+  outline: none;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.blind-field::placeholder {
+  color: var(--on-variant);
+  opacity: 0.75;
+  font-family: "Roboto Flex", system-ui, sans-serif;
+  font-size: 14px;
+  font-weight: 500;
+}
+.blind-field:focus {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 22%, transparent);
+}
+.blind-field:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.blind-suggestions {
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 264px;
+  overflow-y: auto;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--outline-var) 55%, transparent);
+  background: var(--surface-high);
+}
+.blind-suggestion {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  text-align: left;
+}
+.blind-suggestion:hover,
+.blind-suggestion.active {
+  background: color-mix(in srgb, var(--primary) 16%, transparent);
+}
+.blind-suggestion.active {
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 60%, transparent);
+}
+.blind-san {
+  font-size: 15px;
+  font-weight: 700;
+}
+.blind-uci {
+  font-family: "Roboto Mono", ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--on-variant);
+}
+.blind-no-match,
+.blind-error,
+.blind-hint {
+  margin: 0;
+  line-height: 1.5;
+}
+.blind-no-match {
+  font-size: 12.5px;
+  color: var(--on-variant);
+}
+.blind-error {
+  font-size: 12.5px;
+  color: var(--error);
+  font-weight: 600;
+}
+.blind-hint {
+  font-size: 11.5px;
+  color: var(--on-variant);
+}
+
+/* ============================================================
    RESPONSIVE
    ============================================================ */
 @media (max-width: 1119px) {

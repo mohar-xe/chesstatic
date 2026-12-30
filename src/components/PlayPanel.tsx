@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BoardArea } from './BoardArea';
+import { BlindMoveInput } from './BlindMoveInput';
 import { MoveList } from './MoveList';
 import { DemoBoard } from './DemoBoard';
 import { MultiplayerPanel } from './MultiplayerPanel';
@@ -101,6 +102,30 @@ function findOption(key: string | null): BotOption | null {
   return BOT_OPTIONS.find((option) => option.key === key) ?? null;
 }
 
+/** Pre-game switch: hide the board and enter moves by typing chess notation. */
+function BlindToggle({ checked, onChange }: { checked: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      className={`sound-toggle blind-toggle ripple${checked ? ' on' : ''}`}
+      onClick={() => onChange(!checked)}
+    >
+      <span className="sound-toggle-icon msr" aria-hidden="true">
+        visibility_off
+      </span>
+      <span className="sound-toggle-text">
+        <b>Blindfold mode</b>
+        <span>{checked ? 'On · board hidden, type your moves' : 'Off · board is shown'}</span>
+      </span>
+      <span className="toggle-track" aria-hidden="true">
+        <span className="toggle-thumb" />
+      </span>
+    </button>
+  );
+}
+
 type Props = {
   user: AppUser | null;
   onRequireAuth: () => void;
@@ -155,6 +180,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
   const [skill, setSkill] = useState(3);
   const [gameMode, setGameMode] = useState<GameMode>('professional');
   const [evalBar, setEvalBar] = useState(false);
+  const [blindMode, setBlindMode] = useState(false);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const maia = useMaiaState();
   const [copied, setCopied] = useState(false);
@@ -192,7 +218,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
 
   const { snapshot, config, thinking, orientation } = game;
   const liveEvalEnabled =
-    stage === 'game' && config.showEval && (!config.botEnabled || config.gameMode === 'friendly');
+    stage === 'game' && config.showEval && !config.blind && (!config.botEnabled || config.gameMode === 'friendly');
   const liveEval = useLiveEval(liveEvalEnabled, snapshot.fen, config.botEnabled && thinking);
   const gameOver = snapshot.status !== 'playing';
   const selectedOption = findOption(selectedKey);
@@ -294,12 +320,19 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
       maiaBotId: selectedOption.maiaBotId,
       gameMode,
       showEval: gameMode === 'friendly' ? evalBar : false,
+      blind: blindMode,
     });
     setStage('game');
   };
 
   const startLocalGame = () => {
-    game.newGame({ botEnabled: false, playerColor: 'w', gameMode: 'friendly', showEval: evalBar });
+    game.newGame({
+      botEnabled: false,
+      playerColor: 'w',
+      gameMode: 'friendly',
+      showEval: evalBar,
+      blind: blindMode,
+    });
     setStage('game');
   };
 
@@ -313,6 +346,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
       maiaBotId: config.maiaBotId,
       gameMode: config.gameMode,
       showEval: config.showEval,
+      blind: config.blind,
     });
   };
 
@@ -499,6 +533,25 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               <span className="mode-body">
                 <span className="mode-name">Play vs Bots</span>
                 <span className="mode-desc">Play Stockfish or human-like bots at different ratings.</span>
+              </span>
+              <span className="msr mode-arrow" aria-hidden="true">
+                chevron_right
+              </span>
+            </button>
+            <button
+              type="button"
+              className="card mode-card ripple"
+              onClick={() => {
+                setBlindMode(true);
+                setStage('bots');
+              }}
+            >
+              <span className="mode-icon" aria-hidden="true">
+                <span className="msr">visibility_off</span>
+              </span>
+              <span className="mode-body">
+                <span className="mode-name">Blindfold</span>
+                <span className="mode-desc">Play without seeing the board — type your moves.</span>
               </span>
               <span className="msr mode-arrow" aria-hidden="true">
                 chevron_right
@@ -722,6 +775,8 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               </label>
             )}
 
+            <BlindToggle checked={blindMode} onChange={setBlindMode} />
+
             <button type="button" className="btn-filled ripple" onClick={startBotGame}>
               <span className="msr" aria-hidden="true">
                 sports_esports
@@ -760,6 +815,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
             White moves first. Takebacks are allowed in this casual game.
           </p>
           <EvalToggle checked={evalBar} onChange={setEvalBar} />
+          <BlindToggle checked={blindMode} onChange={setBlindMode} />
           <button type="button" className="btn-filled ripple" onClick={startLocalGame}>
             <span className="msr" aria-hidden="true">
               sports_esports
@@ -791,36 +847,83 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
   return (
     <>
     <div className="play-layout">
-      <section className="board-col" aria-label="Board">
-        <div className="stack">
-          <PlayerStrip {...stripFor(topSide)} />
-          <div className="board-row">
-            {liveEvalEnabled && <EvalBar evaluation={liveEval} orientation={orientation} />}
-            <div className="board-wrap">
-              <BoardArea
+      {config.blind ? (
+        <section className="board-col blind-col" aria-label="Blindfold mode">
+          <div className="stack">
+            <PlayerStrip {...stripFor(topSide)} />
+            <div className="blind-panel card">
+              <div className="blind-head">
+                <span className="blind-badge">
+                  <span className="msr" aria-hidden="true">
+                    visibility_off
+                  </span>
+                  Blindfold
+                </span>
+                <span className="muted small">Board hidden — play by move notation</span>
+              </div>
+              <p className="blind-lastmove">
+                {snapshot.moves.length > 0 ? (
+                  <>
+                    Last move: <b>{snapshot.moves[snapshot.moves.length - 1].san}</b>
+                  </>
+                ) : (
+                  'No moves yet. Start with a move such as e4 or Nf3.'
+                )}
+              </p>
+              <BlindMoveInput
+                key={snapshot.fen}
                 fen={snapshot.fen}
-                orientation={orientation}
-                interactive
-                lastMove={snapshot.lastMove}
-                lastMoveSan={snapshot.moves[snapshot.moves.length - 1]?.san}
-                lastMovePly={snapshot.moves.length - 1}
+                active={!gameOver && !(config.botEnabled && snapshot.turn !== config.playerColor)}
                 onMove={game.tryMove}
-                onReviewFinish={handleReview}
+                inactiveHint={
+                  gameOver ? 'Game over.' : config.botEnabled ? 'Waiting for the bot…' : undefined
+                }
               />
             </div>
+            <PlayerStrip {...stripFor(bottomSide)} />
           </div>
-          <PlayerStrip {...stripFor(bottomSide)} />
-        </div>
 
-        <div className={`status-bar${gameOver ? ' over' : ''}`} role="status">
-          <span className={`status-dot ${gameOver ? 'over' : snapshot.turn === 'w' ? 'white' : 'black'}`} />
-          <span className="status-text">
-            {statusText}
-            {checkSuffix}
-          </span>
-          {thinking && <span className="spinner" aria-hidden="true" />}
-        </div>
-      </section>
+          <div className={`status-bar${gameOver ? ' over' : ''}`} role="status">
+            <span className={`status-dot ${gameOver ? 'over' : snapshot.turn === 'w' ? 'white' : 'black'}`} />
+            <span className="status-text">
+              {statusText}
+              {checkSuffix}
+            </span>
+            {thinking && <span className="spinner" aria-hidden="true" />}
+          </div>
+        </section>
+      ) : (
+        <section className="board-col" aria-label="Board">
+          <div className="stack">
+            <PlayerStrip {...stripFor(topSide)} />
+            <div className="board-row">
+              {liveEvalEnabled && <EvalBar evaluation={liveEval} orientation={orientation} />}
+              <div className="board-wrap">
+                <BoardArea
+                  fen={snapshot.fen}
+                  orientation={orientation}
+                  interactive
+                  lastMove={snapshot.lastMove}
+                  lastMoveSan={snapshot.moves[snapshot.moves.length - 1]?.san}
+                  lastMovePly={snapshot.moves.length - 1}
+                  onMove={game.tryMove}
+                  onReviewFinish={handleReview}
+                />
+              </div>
+            </div>
+            <PlayerStrip {...stripFor(bottomSide)} />
+          </div>
+
+          <div className={`status-bar${gameOver ? ' over' : ''}`} role="status">
+            <span className={`status-dot ${gameOver ? 'over' : snapshot.turn === 'w' ? 'white' : 'black'}`} />
+            <span className="status-text">
+              {statusText}
+              {checkSuffix}
+            </span>
+            {thinking && <span className="spinner" aria-hidden="true" />}
+          </div>
+        </section>
+      )}
 
       <aside className="review-col" aria-label="Game controls">
         <div className="card newgame-card">
@@ -873,6 +976,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
                 : 'White moves first'}
               {' · '}
               {config.gameMode === 'friendly' ? 'Friendly · takebacks on' : 'Professional'}
+              {config.blind ? ' · Blindfold' : ''}
             </p>
           </div>
           <button type="button" className="btn-filled ripple" onClick={requestRematch}>
@@ -933,12 +1037,14 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               </span>
               Undo
             </button>
-            <button type="button" className="btn-tonal ripple" onClick={game.flip}>
-              <span className="msr" aria-hidden="true">
-                swap_vert
-              </span>
-              Flip
-            </button>
+            {!config.blind && (
+              <button type="button" className="btn-tonal ripple" onClick={game.flip}>
+                <span className="msr" aria-hidden="true">
+                  swap_vert
+                </span>
+                Flip
+              </button>
+            )}
             <button
               type="button"
               className="btn-tonal ripple"

@@ -25,6 +25,8 @@ export type GameConfig = {
   gameMode: GameMode;
   /** Casual aid: show the evaluation bar during a Friendly game. */
   showEval: boolean;
+  /** Blindfold: hide the board and enter moves by typing chess notation. */
+  blind: boolean;
 };
 
 export type GameSnapshot = {
@@ -47,6 +49,7 @@ const DEFAULT_CONFIG: GameConfig = {
   maiaBotId: 'chesstatic-800',
   gameMode: 'professional',
   showEval: false,
+  blind: false,
 };
 
 function statusOf(chess: Chess): Pick<GameSnapshot, 'status' | 'result' | 'resultReason'> {
