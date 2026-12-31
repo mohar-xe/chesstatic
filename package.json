@@ -12,6 +12,7 @@
     "lint": "oxlint",
     "smoke": "tsx scripts/smoke.ts",
     "test:bff": "tsx scripts/bff-test.ts",
+    "voice:test": "tsx scripts/voice-smoke.ts",
     "demo:analysis": "tsx scripts/build-demo-analysis.ts",
     "db:migrate:local": "wrangler d1 migrations apply chesstatic-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply chesstatic-db --remote",

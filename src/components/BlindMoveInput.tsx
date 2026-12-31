@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { closestMoves, type MoveOption } from '../chess/blind';
+import { cleanVoiceTranscript, type VoiceTranscriber } from '../chess/voice';
+import { useVoiceInput } from '../hooks/useVoiceInput';
 
 type Props = {
   fen: string;
@@ -8,6 +10,12 @@ type Props = {
   onMove: (from: string, to: string, promotion?: string) => boolean;
   /** Short status shown under the field while the input is inactive. */
   inactiveHint?: string;
+  /**
+   * Optional speech engine. When supplied, a mic button is shown and its
+   * transcripts fill this same field; the player still confirms the move.
+   * The TinyASR WASM adapter supplies this (task T41).
+   */
+  voiceTranscriber?: VoiceTranscriber | null;
 };
 
 /**
@@ -15,12 +23,37 @@ type Props = {
  * search box. Enter plays the highlighted match; arrows move the highlight;
  * Tab completes the highlighted SAN; Esc clears the field.
  */
-export function BlindMoveInput({ fen, active, onMove, inactiveHint }: Props) {
+export function BlindMoveInput({ fen, active, onMove, inactiveHint, voiceTranscriber }: Props) {
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const suggestions = useMemo(() => closestMoves(fen, query, 8), [fen, query]);
+
+  // Voice only fills the query; the existing suggestion + Enter/click confirm
+  // path is the sole way a move reaches onMove.
+  const voice = useVoiceInput({
+    onPartial: (text) => {
+      setQuery(cleanVoiceTranscript(text));
+      setHighlight(0);
+      setError('');
+    },
+    onFinal: (text) => {
+      setQuery(cleanVoiceTranscript(text));
+      setHighlight(0);
+      setError('');
+      inputRef.current?.focus();
+    },
+  });
+  const voiceBusy =
+    voice.status === 'requesting' ||
+    voice.status === 'processing' ||
+    voice.status === 'listening';
+  const toggleVoice = () => {
+    if (!voiceTranscriber) return;
+    if (voiceBusy) voice.stop();
+    else void voice.start(voiceTranscriber);
+  };
 
   // The parent remounts this component (key = FEN) after every move.
   // Put the cursor back in the field whenever it becomes the player's turn.
@@ -73,7 +106,7 @@ export function BlindMoveInput({ fen, active, onMove, inactiveHint }: Props) {
         </span>
         <input
           ref={inputRef}
-          className="blind-field"
+          className={`blind-field${voiceTranscriber ? ' has-voice' : ''}`}
           type="text"
           value={query}
           onChange={(event) => {
@@ -99,7 +132,36 @@ export function BlindMoveInput({ fen, active, onMove, inactiveHint }: Props) {
           autoCapitalize="off"
           spellCheck={false}
         />
+        {voiceTranscriber && (
+          <button
+            type="button"
+            className={`blind-voice-btn${voice.status === 'listening' ? ' listening' : ''}`}
+            onClick={toggleVoice}
+            disabled={!active}
+            aria-pressed={voice.status === 'listening'}
+            aria-label={voiceBusy ? 'Stop voice input' : 'Start voice input'}
+            title={voiceBusy ? 'Stop voice input' : 'Speak a move'}
+          >
+            <span className="msr" aria-hidden="true">
+              {voiceBusy ? 'stop' : 'mic'}
+            </span>
+          </button>
+        )}
       </div>
+
+      {voiceTranscriber && voice.status !== 'idle' && (
+        <p
+          className={`blind-voice-status${voice.status === 'error' ? ' is-error' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {voice.status === 'requesting' && 'Requesting microphone…'}
+          {voice.status === 'processing' && 'Loading speech model…'}
+          {voice.status === 'listening' &&
+            (voice.partial ? `Hearing “${voice.partial}” — confirm the move below.` : 'Listening… say a move such as “knight f3”.')}
+          {voice.status === 'error' && (voice.error ?? 'Voice input failed.')}
+        </p>
+      )}
 
       {active && hasQuery && suggestions.length > 0 && (
         <ul className="blind-suggestions" id={listId} role="listbox" aria-label="Closest legal moves">

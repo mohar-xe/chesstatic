@@ -3607,3 +3607,60 @@ i.seg.forced {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- Voice input (chess_speech TinyASR) ---- */
+.blind-field.has-voice {
+  padding-right: 58px;
+}
+.blind-voice-btn {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1.5px solid var(--outline-var);
+  background: var(--surface-c);
+  color: var(--primary);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.blind-voice-btn .msr {
+  font-size: 22px;
+  line-height: 1;
+}
+.blind-voice-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--primary) 14%, var(--surface-c));
+  border-color: var(--primary);
+}
+.blind-voice-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.blind-voice-btn.listening {
+  background: var(--error);
+  border-color: var(--error);
+  color: #fff;
+  animation: blind-voice-pulse 1.3s ease-in-out infinite;
+}
+@keyframes blind-voice-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--error) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 9px transparent;
+  }
+}
+.blind-voice-status {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--on-variant);
+}
+.blind-voice-status.is-error {
+  color: var(--error);
+}
