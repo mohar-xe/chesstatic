@@ -129,9 +129,12 @@ Cloudflare Worker (single deployment; serves the SPA + API)
  ├─ /api/reviews        cloud-synced Game Review history
  ├─ /api/games          saved Play games
  ├─ /api/multiplayer/*  rooms, quick-match queue WebSockets, rating endpoint
+ ├─ /api/voice/transcribe  STB inference BFF: validated WAV -> ChessASR transcript
+ ├─ /api/bots/move      STB inference BFF: validated FEN/engine -> Maia/Stockfish move
  ├─ /api/track          cookieless page-view ping (first-party analytics)
  ├─ /api/stats          admin-only registrations + unique visitors JSON (STATS_TOKEN)
  ├─ Durable Objects     GameRoom (board, clocks, chat, alarm) + Matchmaker (queue)
+ │                      + InferenceLimiter (per-IP + global STB token buckets)
  └─ D1 (SQLite)         auth tables + saved_games + player_ratings + online_games + analytics
         │
    Browser (static SPA)
@@ -170,6 +173,8 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `worker/multiplayer.ts` | Hono routes: room create/info, WebSocket upgrade (origin check, session), queue, rating |
 | `worker/room.ts` | `GameRoom` Durable Object: authoritative rules, clocks + alarm, chat, draw/rematch, finish + ratings |
 | `worker/lobby.ts` | `Matchmaker` Durable Object: quick-match queue with WebSocket hibernation |
+| `worker/inference.ts` | STB inference BFF: origin/auth boundary, WAV/FEN validation, timeouts, error mapping, rate-limit wiring |
+| `worker/limiter.ts`, `worker/rateLimit.ts` | `InferenceLimiter` Durable Object and pure per-client/global token buckets |
 | `worker/glicko2.ts`, `worker/ratings.ts` | Glicko-2 maths and D1 rating ledger |
 | `migrations/0001_initial.sql` | D1 schema for Better Auth tables and `saved_games` |
 | `migrations/0002_analytics.sql` | D1 schema for analytics tables |
@@ -197,6 +202,7 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `src/index.css` | Material 3 tokens, accent palettes, layout, board and classification colours, responsive rules |
 | `public/engine/`, `public/models/`, `public/bots/`, `public/ort/`, `public/demo/` | WASM engines, ONNX model, bot adapters, ORT runtime, demo analysis |
 | `scripts/smoke.ts` | Node smoke test: heuristics, opening legality, real engine boot, full sample review |
+| `scripts/bff-test.ts` | Worker BFF tests with a mocked STB gateway and rate limiter (`npm run test:bff`) |
 | `scripts/build-demo-analysis.ts` | Precomputes the lobby demo board analysis JSON |
 | `scripts/sync-ort.mjs` | Copies ONNX Runtime Web assets into `public/ort/` |
 | `training/` | Python source for dataset preparation, adapter fitting, and ONNX export/quantization |
@@ -229,6 +235,7 @@ saves need the Worker API. If you host under a sub-path, set Vite `base` accordi
 | `npm run preview` | Preview the production build |
 | `npm run lint` | Run oxlint |
 | `npm run smoke` | Node smoke test with the real WASM engine and full sample review |
+| `npm run test:bff` | STB Worker BFF tests with a mocked gateway/limiter |
 | `npm run demo:analysis` | Regenerate `public/demo/opera-analysis.json` |
 | `npm run sync:ort` | Refresh `public/ort/` from `node_modules/onnxruntime-web` |
 | `npm run db:migrate:local` | Apply D1 migrations to the local database |
@@ -278,12 +285,16 @@ npx wrangler d1 create chesstatic-db
 npm run db:migrate:remote
 npx wrangler secret put BETTER_AUTH_SECRET   # e.g. openssl rand -base64 32
 npx wrangler secret put STATS_TOKEN          # protects GET /api/stats
+# Optional STB server inference (leave unset to keep everything on-device):
+# npx wrangler secret put STB_GATEWAY_KEY
+# npx wrangler secret put STB_ACCESS_CLIENT_ID
+# npx wrangler secret put STB_ACCESS_CLIENT_SECRET
 npm run deploy                               # builds dist/ and runs wrangler deploy
 ```
 
 - `wrangler.jsonc` sets `assets.directory = "./dist"`, SPA fallback, `run_worker_first = ["/api/*"]`, and the
-  `GAME_ROOM` / `MATCHMAKER` Durable Object bindings. Wrangler applies the Durable Object migration on deploy;
-  run `npm run db:migrate:remote` to add the `0003_multiplayer.sql` rating tables.
+  `GAME_ROOM` / `MATCHMAKER` / `INFERENCE_LIMITER` Durable Object bindings. Wrangler applies the Durable Object
+  migrations on deploy; run `npm run db:migrate:remote` to add the `0003_multiplayer.sql` rating tables.
 - Online games need WebSockets, which work on the Worker's own domain. A pure static host (Cloudflare Pages, Netlify,
   Vercel) can still run Play vs Bots, Two players, and Game Review, but not Multiplayer.
 - `BETTER_AUTH_URL` is optional. It is derived from the request origin; set it only for a fixed custom domain.
@@ -291,6 +302,46 @@ npm run deploy                               # builds dist/ and runs wrangler de
   redirect rule; Workers static assets handles SPA fallback.
 - Cloudflare's Git integration works too: use `npm run build` as the build command and `wrangler deploy` as the
   deploy command, with the D1 binding configured in the project.
+
+### STB server inference BFF (optional)
+
+The SPA can send bot moves and voice clips to the home STB box through a same-origin Worker proxy. The Worker holds
+the gateway credentials, validates inputs, enforces abuse limits, and maps failures into a small client contract so the
+browser can fall back to on-device engines/ASR with an explicit user prompt. When `STB_GATEWAY_URL` or
+`STB_GATEWAY_KEY` is unset (the default for local development and static hosting), both routes return
+`503 {"error":{"code":"server_unavailable",...}}` and existing on-device paths keep working.
+
+| Route | Request | Success |
+|---|---|---|
+| `POST /api/voice/transcribe` | raw `audio/wav` (16 kHz mono 16-bit PCM, <= 2 MiB) | `200 {"text", "meta": {"requestId","model","latencyMs","queueWaitMs","load"}}` |
+| `POST /api/bots/move` | JSON <= 1 KiB: `{ fen, engine: "maia" \| "stockfish", botId?, skill?, movetimeMs?, seed? }` | `200 {"move":{"uci","san"?,"p"?,"winProb"?,"bot"?}, "meta":{"engine","latencyMs","queueWaitMs","load","requestId"}}` |
+
+- Accepted clients are same-origin browsers, configured `ALLOWED_ORIGINS`, and local Vite/Wrangler dev origins;
+  other `Origin` headers get 403. No client-supplied headers/body fields are forwarded upstream except the
+  validated contract above.
+- Per-client limits use `CF-Connecting-IP` (never `X-Forwarded-For`) and are applied with global STB token buckets
+  in the `InferenceLimiter` Durable Object. Defaults: voice 6/min burst 2 per IP, 20/min burst 4 global; bots
+  60/min burst 10 per IP, 120/min burst 20 global. All are overridable through Wrangler vars listed below.
+- Errors use `{"error":{"code","message","retryAfterMs"},"meta":{"requestId",...}}` with `Cache-Control: no-store`.
+  Gateway 429 -> 429 `rate_limited`, gateway `overloaded` -> 503 `overloaded`, timeout -> 504 `timeout`, network/5xx
+  -> 503 `unavailable`; inference POSTs are never retried. Responses carry `Retry-After` where retryable.
+- Logs contain only method, route, status, latency, queue/load, and request id; audio, transcripts, FEN, secrets, and
+  auth headers are never logged.
+
+| Wrangler var / secret | Default | Purpose |
+|---|---|---|
+| `STB_GATEWAY_URL` | unset | HTTPS origin of the STB tunnel gateway (plain HTTP allowed only for localhost) |
+| `STB_GATEWAY_KEY` (secret) | unset | Bearer token for the STB gateway |
+| `STB_ACCESS_CLIENT_ID` / `STB_ACCESS_CLIENT_SECRET` (secrets) | unset | Optional Cloudflare Access service token |
+| `STB_VOICE_TIMEOUT_MS` / `STB_BOT_TIMEOUT_MS` | 4000 / 1500 | Upstream timeouts before returning 504 |
+| `STB_VOICE_RATE_PER_MIN` / `STB_VOICE_BURST` | 6 / 2 | Per-client voice limit |
+| `STB_BOT_RATE_PER_MIN` / `STB_BOT_BURST` | 60 / 10 | Per-client bot limit |
+| `STB_GLOBAL_VOICE_RATE_PER_MIN` / `STB_GLOBAL_VOICE_BURST` | 20 / 4 | Global voice budget |
+| `STB_GLOBAL_BOT_RATE_PER_MIN` / `STB_GLOBAL_BOT_BURST` | 120 / 20 | Global bot budget |
+| `ALLOWED_ORIGINS` | unset | Extra comma-separated browser origins allowed to call the BFF |
+
+`wrangler.jsonc` defines the `INFERENCE_LIMITER` Durable Object binding and the `v2-inference-limiter` migration;
+Wrangler applies it on deploy. Run `npm run test:bff` for the mocked-gateway/limiter test suite.
 
 ### Analytics admin endpoint
 

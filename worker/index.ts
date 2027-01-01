@@ -2,11 +2,13 @@ import { Hono, type Context } from "hono";
 import { buildStats, checkStatsToken, recordVisit } from "./analytics";
 import { createAuth } from "./auth";
 import type { Bindings } from "./env";
+import { registerInferenceRoutes } from "./inference";
 import multiplayer from "./multiplayer";
 import { getPlayerRating } from "./ratings";
 
 export { GameRoom } from "./room";
 export { Matchmaker } from "./lobby";
+export { InferenceLimiter } from "./limiter";
 
 type AppContext = Context<{ Bindings: Bindings }>;
 
@@ -267,6 +269,9 @@ app.delete("/api/reviews", async (c) => {
 
 // ---- Realtime multiplayer (Durable Objects) + ratings ----
 app.route("/api/multiplayer", multiplayer);
+
+// ---- STB inference BFF (voice transcription + bot moves) ----
+registerInferenceRoutes(app);
 
 // ---- Games saved from Play ----
 app.get("/api/games", async (c) => {
