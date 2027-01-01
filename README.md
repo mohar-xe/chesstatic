@@ -63,7 +63,7 @@ exploration. Every engine runs in the visitor's browser, so game review costs $0
 - **Blindfold toggle**: a switch inside Play vs Bots, Two players, and Multiplayer setup. It hides the board,
   turns off the evaluation bar and Flip, and lets players enter moves by typing chess notation (SAN like `Nf3` or
   `O-O`, or UCI like `e2e4`). Closest legal moves appear as you type; Enter plays the highlighted match. Move
-  matching lives in `src/chess/blind.ts`, so voice input can feed transcripts into the same path later.
+  matching lives in `src/chess/blind.ts`. The same resolver backs push-to-talk voice moves.
 - **Rules and controls**: full `chess.js` rules, drag or click-to-move, legal-move dots, capture rings, check and
   last-move highlights, promotion picker with underpromotion, checkmate/stalemate/threefold/50-move/insufficient
   material detection, flip board, copy PGN, resign, and save a game to your account.
@@ -71,6 +71,34 @@ exploration. Every engine runs in the visitor's browser, so game review costs $0
   resigns the game and stops the bot engine (including an active Stockfish search).
 - **Checkmate finale**: on a mating move the mated king topples while rings and confetti play around a spotlight,
   with Replay and Review actions.
+
+### Voice moves
+
+`src/voice/` provides the shared push-to-talk foundation (issue #4). Hold the **Dictate move** button (or Space/Enter
+while focused), release to transcribe, then explicitly confirm the highlighted legal move; a recognized move is
+**never auto-applied**. Escape, a slide-away, or a position change cancels and discards the clip.
+
+```tsx
+import { VoiceMoveButton } from './voice/VoiceMoveButton';
+
+<VoiceMoveButton
+  fen={game.fen}
+  turn={game.turn}
+  ply={game.snapshot.moves.length}
+  active={
+    game.snapshot.status === 'playing' &&
+    (!game.config.botEnabled || game.snapshot.turn === game.config.playerColor)
+  }
+  surface="play"
+  inactiveHint="Waiting for your turn"
+  onConfirmMove={(move) => game.tryMove(move.from, move.to, move.promotion)}
+/>
+```
+
+The session captures the `{ fen, turn, ply, gameId, surface }` snapshot at press, sends a 16 kHz mono 16-bit PCM WAV
+to `/api/voice/transcribe`, resolves the transcript through `closestMoves`, and revalidates the position before it
+applies the confirmed move. Errors and overload responses stay in-memory for retry; no audio or transcript is logged
+or persisted.
 
 ### Game Review
 
@@ -187,6 +215,7 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `src/engine/` | UCI parser, serialized `UciEngine` client with abort support, Web Worker singleton |
 | `src/bots/registry.ts` | Bot list, rating labels, avatar and adapter JSON loading |
 | `src/bots/maia/` | ONNX Runtime Web session (split download, Cache API, progress) and encode/decode/sample worker |
+| `src/voice/` | Push-to-talk foundation: `session.ts` state machine, `useVoiceMove.ts`/`VoiceMoveButton.tsx` UI, `recorder.ts` Web Audio capture, `wav.ts` 16 kHz mono PCM encoding, `transcribe.ts` BFF client |
 | `src/chess/review.ts` | Pure review maths: win probability, accuracy, classification heuristics, key moments, cached analyzer, `runReview` |
 | `src/chess/openings.ts` | 135-line opening book: names, book cutoff, SAN normalisation |
 | `src/chess/game.ts` | Move records, PGN import/describe/export, SAN helpers, sample Opera Game PGN |
@@ -203,6 +232,7 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `public/engine/`, `public/models/`, `public/bots/`, `public/ort/`, `public/demo/` | WASM engines, ONNX model, bot adapters, ORT runtime, demo analysis |
 | `scripts/smoke.ts` | Node smoke test: heuristics, opening legality, real engine boot, full sample review |
 | `scripts/bff-test.ts` | Worker BFF tests with a mocked STB gateway and rate limiter (`npm run test:bff`) |
+| `scripts/voice-ptt-test.tsx` | Voice PTT tests: WAV helpers, transcript resolution, session stale guards, confirmation markup |
 | `scripts/build-demo-analysis.ts` | Precomputes the lobby demo board analysis JSON |
 | `scripts/sync-ort.mjs` | Copies ONNX Runtime Web assets into `public/ort/` |
 | `training/` | Python source for dataset preparation, adapter fitting, and ONNX export/quantization |
@@ -236,6 +266,7 @@ saves need the Worker API. If you host under a sub-path, set Vite `base` accordi
 | `npm run lint` | Run oxlint |
 | `npm run smoke` | Node smoke test with the real WASM engine and full sample review |
 | `npm run test:bff` | STB Worker BFF tests with a mocked gateway/limiter |
+| `npm run test:voice-ptt` | Voice PTT, WAV, resolver, stale-guard and confirmation tests |
 | `npm run demo:analysis` | Regenerate `public/demo/opera-analysis.json` |
 | `npm run sync:ort` | Refresh `public/ort/` from `node_modules/onnxruntime-web` |
 | `npm run db:migrate:local` | Apply D1 migrations to the local database |
