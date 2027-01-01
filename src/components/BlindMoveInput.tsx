@@ -102,8 +102,14 @@ export function BlindMoveInput({
         setError(`No legal move matches “${query.trim()}”.`);
       }
     } else if (event.key === 'Escape') {
-      setQuery('');
-      setError('');
+      // Let a wrapping modal close on Escape once the field is already empty.
+      // Otherwise the first Escape clears the field without dismissing the modal.
+      if (query || error) {
+        event.preventDefault();
+        event.stopPropagation();
+        setQuery('');
+        setError('');
+      }
     }
   };
 
