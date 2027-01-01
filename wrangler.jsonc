@@ -19,6 +19,7 @@
     }
   ],
   "vars": {
+    "STB_GATEWAY_URL": "https://stb-gateway.mohar7.workers.dev",
     "STB_VOICE_TIMEOUT_MS": "4000",
     "STB_BOT_TIMEOUT_MS": "1500"
   },
