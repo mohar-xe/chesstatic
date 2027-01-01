@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Chess } from 'chess.js';
 import { BoardArea } from './BoardArea';
 import { BlindMoveInput } from './BlindMoveInput';
@@ -7,9 +7,18 @@ import { MoveList } from './MoveList';
 import { MiniPiece } from './pieces';
 import { EvalBar } from './EvalBar';
 import { EvalToggle } from './EvalToggle';
+import { TypedMoveSheet } from './TypedMoveSheet';
+import type { MoveOption } from '../chess/blind';
 import { importPlayedMoves, type GameImport } from '../chess/game';
 import { useMultiplayer } from '../hooks/useMultiplayer';
 import { useLiveEval } from '../hooks/useLiveEval';
+import { VoiceMoveButton } from '../voice/VoiceMoveButton';
+import type { VoiceMoveSnapshot } from '../voice/session';
+import {
+  canSendMultiplayerMove,
+  multiplayerVoiceGate,
+  sendMultiplayerVoiceMove,
+} from '../voice/surfaces';
 import type { AppUser } from '../lib/authClient';
 import {
   formatClock,
@@ -90,10 +99,17 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   const [evalBar, setEvalBar] = useState(false);
   const [blindMode, setBlindMode] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [voiceHighlight, setVoiceHighlight] = useState<MoveOption | null>(null);
+  const [typedMoveOpen, setTypedMoveOpen] = useState(false);
+  const [typedMoveHeard, setTypedMoveHeard] = useState<string | null>(null);
+  const [blindFocusRequest, setBlindFocusRequest] = useState(0);
   const chatListRef = useRef<HTMLDivElement | null>(null);
   const exitTimer = useRef<number | null>(null);
   const initialHandled = useRef(false);
   const homeHandled = useRef(homeRequest);
+  const handleVoiceHighlight = useCallback((move: MoveOption | null) => {
+    setVoiceHighlight(move);
+  }, []);
 
   const tc = TIME_CONTROLS[tcIndex]!;
   const canRate = Boolean(user);
@@ -106,6 +122,13 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   const liveEvalEnabled =
     !blindMode && evalBar && Boolean(state && !state.rated && state.status === 'playing');
   const liveEval = useLiveEval(liveEvalEnabled, state?.fen ?? '', false);
+  const voiceArrows = useMemo(
+    () =>
+      voiceHighlight
+        ? [{ startSquare: voiceHighlight.from, endSquare: voiceHighlight.to, color: '#ffc857' }]
+        : [],
+    [voiceHighlight],
+  );
 
   // Join a room shared by link (/play?room=CODE) or passed in by the parent.
   useEffect(() => {
@@ -181,7 +204,13 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
     window.history.replaceState(null, '', url.toString());
   };
 
+  const closeTypedMove = () => {
+    setTypedMoveOpen(false);
+    setTypedMoveHeard(null);
+  };
+
   const exitToMenu = () => {
+    closeTypedMove();
     mp.leave();
     clearRoomQuery();
     onBack();
@@ -277,6 +306,12 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
   const finished = state?.status === 'finished';
   const myTurn = Boolean(playing && state?.turn === myColor);
   const orientation = myColor === 'w' ? 'white' : 'black';
+  const voiceGate = multiplayerVoiceGate({
+    phase: state?.status ?? null,
+    myTurn,
+    connected: mp.connection === 'online',
+    blind: blindMode,
+  });
 
   const game = useMemo(() => {
     if (!state) return null;
@@ -597,10 +632,37 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
     statusText = oppSeat && !state.connected[oppColor] ? 'Opponent disconnected — waiting for them' : 'Opponent to move';
   }
 
+  const voiceGuard = {
+    connection: mp.connection,
+    status: state.status,
+    turn: state.turn,
+    myColor,
+    fen: state.fen,
+    ply: state.moves.length,
+    roomCode: state.code,
+  };
+
   const handleBoardMove = (from: string, to: string, promotion?: string): boolean => {
     if (!myTurn) return false;
-    mp.move(from, to, promotion);
-    return true;
+    return mp.move(from, to, promotion);
+  };
+
+  const handleVoiceConfirm = (move: MoveOption, snapshot: VoiceMoveSnapshot): boolean =>
+    sendMultiplayerVoiceMove({ guard: voiceGuard, snapshot, move, send: mp.move });
+
+  const handleTypedMove = (from: string, to: string, promotion?: string): boolean => {
+    if (!canSendMultiplayerMove(voiceGuard)) return false;
+    return mp.move(from, to, promotion);
+  };
+
+  const handleVoiceRequestTypeMove = (heard?: string) => {
+    if (blindMode) {
+      // Blindfold keeps its typed BlindMoveInput visible; just focus it.
+      setBlindFocusRequest((current) => current + 1);
+      return;
+    }
+    setTypedMoveHeard(heard ?? null);
+    setTypedMoveOpen(true);
   };
 
   const handleReview = () => {
@@ -652,6 +714,19 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
                     active={myTurn}
                     onMove={handleBoardMove}
                     inactiveHint={finished ? 'Game over.' : 'Waiting for your opponent…'}
+                    focusRequest={blindFocusRequest}
+                  />
+                  <VoiceMoveButton
+                    fen={state.fen}
+                    turn={state.turn}
+                    ply={state.moves.length}
+                    active={voiceGate.active}
+                    surface={voiceGate.surface}
+                    gameId={state.code}
+                    onConfirmMove={handleVoiceConfirm}
+                    onRequestTypeMove={handleVoiceRequestTypeMove}
+                    inactiveHint={voiceGate.inactiveHint}
+                    boardVisible={false}
                   />
                 </div>
               ) : (
@@ -666,6 +741,7 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
                       lastMove={lastMove}
                       lastMoveSan={lastMoveSan}
                       lastMovePly={state.moves.length - 1}
+                      arrows={voiceArrows}
                       onMove={handleBoardMove}
                       onReviewFinish={handleReview}
                     />
@@ -689,6 +765,23 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
             {mp.connection === 'reconnecting' && <span className="strip-status">Reconnecting…</span>}
             {finished && state.result && <span className="mini-chip">{state.result}</span>}
           </div>
+          {!blindMode && (
+            <div className="voice-move-bar">
+              <VoiceMoveButton
+                fen={state.fen}
+                turn={state.turn}
+                ply={state.moves.length}
+                active={voiceGate.active}
+                surface={voiceGate.surface}
+                gameId={state.code}
+                onConfirmMove={handleVoiceConfirm}
+                onRequestTypeMove={handleVoiceRequestTypeMove}
+                boardVisible
+                onHighlightMove={handleVoiceHighlight}
+                inactiveHint={voiceGate.inactiveHint}
+              />
+            </div>
+          )}
 
           {opponentOffered && (
             <div className="card draw-offer" role="alert">
@@ -759,7 +852,14 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
                   {myRematch ? (oppRematch ? 'Starting…' : 'Rematch requested') : 'Rematch'}
                 </button>
                 {oppRematch && !myRematch && <p className="hint">Opponent wants a rematch.</p>}
-                <button type="button" className="btn-tonal btn-block ripple" onClick={() => mp.leave()}>
+                <button
+                  type="button"
+                  className="btn-tonal btn-block ripple"
+                  onClick={() => {
+                    closeTypedMove();
+                    mp.leave();
+                  }}
+                >
                   <span className="msr" aria-hidden="true">
                     groups
                   </span>
@@ -897,6 +997,17 @@ export function MultiplayerPanel({ user, initialRoom, homeRequest = 0, onBack, o
           </div>
         </aside>
       </div>
+
+      {!blindMode && typedMoveOpen && (
+        <TypedMoveSheet
+          fen={state.fen}
+          active={voiceGate.active}
+          onMove={handleTypedMove}
+          onClose={closeTypedMove}
+          initialQuery={typedMoveHeard ?? undefined}
+          inactiveHint={voiceGate.inactiveHint}
+        />
+      )}
 
       {confirmLeave && (
         <div

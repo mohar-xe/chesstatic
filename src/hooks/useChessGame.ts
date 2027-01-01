@@ -125,6 +125,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
   /** True only while this hook owns the active Stockfish search. */
   const botSearchingRef = useRef(false);
   const [config, setConfig] = useState<GameConfig>({ ...DEFAULT_CONFIG, ...initial });
+  const [gameId, setGameId] = useState(1);
   const [snapshot, setSnapshot] = useState<GameSnapshot>(() => snapshotOf(chessRef.current));
   const [thinking, setThinking] = useState(false);
   const [botSource, setBotSource] = useState<InferenceSource | null>(null);
@@ -170,6 +171,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
       setConfig(merged);
       setOrientation(merged.playerColor === 'w' ? 'white' : 'black');
       setSnapshot(snapshotOf(chessRef.current));
+      setGameId((current) => current + 1);
       setBotNotice(null);
       serverUnavailableNoticedRef.current = false;
     },
@@ -237,6 +239,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
       abandon();
       chessRef.current = next;
       setSnapshot(snapshotOf(next));
+      setGameId((current) => current + 1);
       return true;
     },
     [abandon],
@@ -463,6 +466,7 @@ export function useChessGame(initial?: Partial<GameConfig>) {
   return {
     snapshot,
     config,
+    gameId,
     thinking,
     orientation,
     botSource,

@@ -113,6 +113,29 @@ manifest + module/parts under `public/models/`, immutable-cached). Until those a
 on-device voice fails cleanly with retry/type-move guidance; the loader and worker boundary are covered by mocked tests
 in `src/inference/onDeviceVoice.ts`.
 
+#### Voice across game surfaces (issue #5)
+
+The shared PTT control is wired into every game surface through `src/voice/surfaces.ts`, which owns the per-front
+active/hint gates and move adapters:
+
+- **Play vs bots**: enabled only on the human player's turn in a live game. While the bot thinks or a server fallback
+  is paused, the button is disabled with a hint (`Bot is thinking…`, `Bot turn paused — choose how to continue.`,
+  `Game over.`). A confirmed move calls `game.tryMove(from, to, promotion)` exactly like board/typed input.
+- **Local two-player**: enabled for whichever side is to move. The confirmation dialog names the side and move
+  (`White: Qb4`, `Black: Nf6`) so the right player confirms before `game.tryMove` runs.
+- **Online multiplayer**: enabled only when the game is playing, it is the player's turn, and the WebSocket is online.
+  Disabled hints cover `Opponent to move`, `Waiting for opponent`, reconnecting and finished states. Confirmation
+  calls `mp.move` only after the fresh room/FEN/turn/ply snapshot still matches; server clocks are never paused or
+  modified locally, and stale results after an opponent move, disconnect or game end are discarded and announced.
+  Private rooms, quick match and guests use the same path.
+- **Blindfold (all modes)**: the PTT control sits in the same blindfold panel as the typed `BlindMoveInput`.
+  Confirmation shows notation/side only and never reveals the board; fallback “Type move instead” focuses the typed
+  input. The board-visible path hides the board highlight (`boardVisible={false}`).
+- **Board-visible modes**: a compact **Dictate move** control sits under the status bar; while confirming, the
+  selected candidate is highlighted with a board arrow. Fallback/error “Type move instead” opens the shared
+  `TypedMoveSheet` (reusing the blindfold resolver) in a dialog, and nothing is ever played until the player confirms
+  or explicitly chooses a typed move.
+
 ### Server-first bots
 
 `useChessGame` requests every bot turn from STB first by default (`src/inference/bots.ts`, `src/inference/botTurn.ts`):
@@ -244,7 +267,8 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `src/engine/` | UCI parser, serialized `UciEngine` client with abort support, Web Worker singleton |
 | `src/bots/registry.ts` | Bot list, rating labels, avatar and adapter JSON loading |
 | `src/bots/maia/` | ONNX Runtime Web session (split download, Cache API, progress) and encode/decode/sample worker |
-| `src/voice/` | Push-to-talk foundation: `session.ts` state machine, `useVoiceMove.ts`/`VoiceMoveButton.tsx` UI, `recorder.ts` Web Audio capture, `wav.ts` 16 kHz mono PCM encoding, `transcribe.ts` BFF client |
+| `src/voice/` | Push-to-talk foundation: `session.ts` state machine, `useVoiceMove.ts`/`VoiceMoveButton.tsx` UI, `surfaces.ts` per-surface gates/move adapters, `recorder.ts` Web Audio capture, `wav.ts` 16 kHz mono PCM encoding, `transcribe.ts` BFF client |
+| `src/components/TypedMoveSheet.tsx` | Shared typed-move dialog for board-visible modes, reusing the blindfold resolver with focus trap/restore |
 | `src/inference/policy.ts` | Shared fallback policy: overload/latency/queue classification, prompt copy, cooldown gate |
 | `src/inference/preferences.ts` | Persisted server-first/on-device preferences with a React binding |
 | `src/inference/FallbackPrompt.tsx` | Accessible consent dialog shared by voice and bots, plus source chip |
@@ -268,6 +292,7 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `scripts/smoke.ts` | Node smoke test: heuristics, opening legality, real engine boot, full sample review |
 | `scripts/bff-test.ts` | Worker BFF tests with a mocked STB gateway and rate limiter (`npm run test:bff`) |
 | `scripts/voice-ptt-test.tsx` | Voice PTT tests: WAV helpers, transcript resolution, session stale guards, confirmation markup |
+| `scripts/voice-surfaces-test.tsx` | Per-surface gates (bots/local/multiplayer/blindfold), multiplayer confirm-before-send and stale guards, typed sheet markup |
 | `scripts/inference-policy-test.tsx` | Fallback policy/preferences/prompt tests plus mocked on-device voice and session consent flows |
 | `scripts/inference-bots-test.tsx` | Bot request/timeout/abort/validation tests, stale/illegal guards and mocked fallback branching |
 | `scripts/build-demo-analysis.ts` | Precomputes the lobby demo board analysis JSON |
@@ -304,6 +329,7 @@ saves need the Worker API. If you host under a sub-path, set Vite `base` accordi
 | `npm run smoke` | Node smoke test with the real WASM engine and full sample review |
 | `npm run test:bff` | STB Worker BFF tests with a mocked gateway/limiter |
 | `npm run test:voice-ptt` | Voice PTT, WAV, resolver, stale-guard and confirmation tests |
+| `npm run test:voice-surfaces` | Voice surface gating, multiplayer confirm/stale guards and typed-sheet tests |
 | `npm run test:inference-policy` | Fallback policy, preferences, prompt and on-device voice boundary tests |
 | `npm run test:inference-bots` | Server-first bot request, fallback branching, stale/illegal guard tests |
 | `npm run demo:analysis` | Regenerate `public/demo/opera-analysis.json` |

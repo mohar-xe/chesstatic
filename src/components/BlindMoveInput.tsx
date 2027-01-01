@@ -10,6 +10,10 @@ type Props = {
   onMove: (from: string, to: string, promotion?: string) => boolean;
   /** Short status shown under the field while the input is inactive. */
   inactiveHint?: string;
+  /** Pre-fills the field when mounted (e.g. from a failed voice transcript). */
+  initialQuery?: string;
+  /** Increment to move keyboard focus into the field (e.g. "Type move" fallback). */
+  focusRequest?: number;
   /**
    * Optional speech engine. When supplied, a mic button is shown and its
    * transcripts fill this same field; the player still confirms the move.
@@ -23,8 +27,16 @@ type Props = {
  * search box. Enter plays the highlighted match; arrows move the highlight;
  * Tab completes the highlighted SAN; Esc clears the field.
  */
-export function BlindMoveInput({ fen, active, onMove, inactiveHint, voiceTranscriber }: Props) {
-  const [query, setQuery] = useState('');
+export function BlindMoveInput({
+  fen,
+  active,
+  onMove,
+  inactiveHint,
+  initialQuery,
+  focusRequest,
+  voiceTranscriber,
+}: Props) {
+  const [query, setQuery] = useState(initialQuery ?? '');
   const [error, setError] = useState('');
   const [highlight, setHighlight] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -59,7 +71,7 @@ export function BlindMoveInput({ fen, active, onMove, inactiveHint, voiceTranscr
   // Put the cursor back in the field whenever it becomes the player's turn.
   useEffect(() => {
     if (active) inputRef.current?.focus();
-  }, [active]);
+  }, [active, focusRequest]);
 
   const submit = (option: MoveOption | undefined) => {
     if (!active || !option) return;

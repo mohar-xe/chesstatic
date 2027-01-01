@@ -21,7 +21,9 @@ import {
 import { inferencePreferences } from '../inference/preferences';
 import { useVoiceMove } from './useVoiceMove';
 import type { VoiceRecorder } from './recorder';
+import type { VoiceMoveSnapshot } from './session';
 import type { VoiceTranscribeResult } from './transcribe';
+import { voiceMoveConfirmationLabel, voiceSideLabel } from './surfaces';
 
 export type VoiceConfirmDialogProps = {
   side: 'w' | 'b';
@@ -36,9 +38,7 @@ export type VoiceConfirmDialogProps = {
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
 };
 
-function sideLabel(side: 'w' | 'b'): string {
-  return side === 'w' ? 'White' : 'Black';
-}
+
 
 /**
  * Confirmation step shared by every voice surface. It only renders notation
@@ -77,11 +77,17 @@ export function VoiceConfirmDialog({
           Confirm move
         </h2>
         <p id={descId} className="voice-dialog-desc">
-          <span className={`voice-side voice-side-${side}`}>{sideLabel(side)} to move</span>
+          <span className={`voice-side voice-side-${side}`}>{voiceSideLabel(side)} to move</span>
           {heard ? <span> · Heard “{heard}”</span> : null}
         </p>
-        <div className="voice-selected-move" aria-label="Selected move">
-          <span className="voice-san">{selected.san}</span>
+        <div
+          className="voice-selected-move"
+          aria-label={`Selected move ${voiceMoveConfirmationLabel(side, selected.san)}`}
+        >
+          <span className="voice-selected-main">
+            <span className="voice-selected-side">{voiceSideLabel(side)}:</span>
+            <span className="voice-san">{selected.san}</span>
+          </span>
           <span className="voice-uci">{selected.uci}</span>
         </div>
         <div className="voice-candidates" role="group" aria-label="Legal move candidates">
@@ -179,7 +185,7 @@ export type VoiceMoveButtonProps = {
   active: boolean;
   surface?: string;
   gameId?: string | null;
-  onConfirmMove: (move: MoveOption) => boolean | Promise<boolean>;
+  onConfirmMove: (move: MoveOption, snapshot: VoiceMoveSnapshot) => boolean | Promise<boolean>;
   /** Opens a typed-move entry in board modes; omitted where typing is unavailable. */
   onRequestTypeMove?: (heard?: string) => void;
   /** Optional candidate highlight while confirming, only for board-visible modes. */
