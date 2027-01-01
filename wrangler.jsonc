@@ -21,8 +21,11 @@
   "vars": {
     "STB_GATEWAY_URL": "https://stb-gateway.mohar7.workers.dev",
     "STB_VOICE_TIMEOUT_MS": "4000",
-    "STB_BOT_TIMEOUT_MS": "1500"
+    "STB_BOT_TIMEOUT_MS": "5000"
   },
+  "services": [
+    { "binding": "STB_GATEWAY", "service": "stb-gateway" }
+  ],
   "durable_objects": {
     "bindings": [
       { "name": "GAME_ROOM", "class_name": "GameRoom" },

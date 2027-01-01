@@ -11,6 +11,8 @@ export type InferenceEnv = {
   /** Optional Cloudflare Access service token for the tunnel hostname. */
   STB_ACCESS_CLIENT_ID?: string;
   STB_ACCESS_CLIENT_SECRET?: string;
+  /** Service binding to the stb-gateway Worker (same account, bypasses error 1042). */
+  STB_GATEWAY?: Fetcher;
   /** Optional comma-separated extra allowed browser origins. */
   ALLOWED_ORIGINS?: string;
   /** Timeout/rate-limit overrides (strings from vars or numbers in tests). */

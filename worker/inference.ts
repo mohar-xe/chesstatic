@@ -457,7 +457,22 @@ type GatewayCall =
   | { ok: true; response: Response; text: string; wallMs: number }
   | { ok: false; reason: 'timeout' | 'network'; wallMs: number };
 
+type GatewayFetch = (url: string, init: RequestInit) => Promise<Response>;
+
+/**
+ * Workers cannot fetch another Worker in the same account by its public
+ * workers.dev URL (Cloudflare error 1042). When a service binding is set,
+ * send the request through it instead; the public URL stays protected by
+ * Cloudflare Access for other clients.
+ */
+function gatewayFetchFor(env: InferenceEnv): GatewayFetch {
+  const binding = env.STB_GATEWAY;
+  if (binding) return (url, init) => binding.fetch(url, init);
+  return (url, init) => fetch(url, init);
+}
+
 async function callGateway(
+  fetcher: GatewayFetch,
   url: string,
   init: RequestInit,
   timeoutMs: number,
@@ -466,7 +481,7 @@ async function callGateway(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   const started = Date.now();
   try {
-    const response = await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetcher(url, { ...init, signal: controller.signal });
     const text = await response.text();
     return { ok: true, response, text, wallMs: Date.now() - started };
   } catch {
@@ -810,6 +825,7 @@ export function registerInferenceRoutes(app: Hono<{ Bindings: Bindings }>): void
 
     const timeoutMs = parsePositiveInt(c.env.STB_VOICE_TIMEOUT_MS, DEFAULT_VOICE_TIMEOUT_MS, 60_000);
     const call = await callGateway(
+      gatewayFetchFor(c.env),
       `${cfg.baseUrl}/v1/audio/transcriptions`,
       {
         method: 'POST',
@@ -933,6 +949,7 @@ export function registerInferenceRoutes(app: Hono<{ Bindings: Bindings }>): void
     const timeoutMs = parsePositiveInt(c.env.STB_BOT_TIMEOUT_MS, DEFAULT_BOT_TIMEOUT_MS, 30_000);
 
     const call = await callGateway(
+      gatewayFetchFor(c.env),
       `${cfg.baseUrl}${upstreamPath}`,
       {
         method: 'POST',
