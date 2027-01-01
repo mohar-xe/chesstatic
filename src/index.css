@@ -3883,3 +3883,188 @@ i.seg.forced {
     animation: none;
   }
 }
+
+/* ---- Shared inference fallback prompt + source chip (issue #3) ---- */
+.inference-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1300;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, #000 46%, transparent);
+}
+.inference-dialog {
+  width: min(100%, 480px);
+  max-height: min(90vh, 660px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  border-radius: var(--r-lg, 24px);
+  border: 1px solid var(--outline-var);
+  background: var(--surface-high);
+  color: var(--on-surface);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+  outline: none;
+}
+.inference-dialog:focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 30%, transparent), 0 18px 48px rgba(0, 0, 0, 0.35);
+}
+.inference-dialog-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.inference-dialog-icon {
+  font-size: 24px;
+  color: var(--primary);
+}
+.inference-dialog-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+.inference-dialog-body,
+.inference-dialog-detail,
+.inference-dialog-download,
+.inference-dialog-privacy,
+.inference-dialog-error,
+.inference-dialog-hint {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.inference-dialog-body {
+  color: var(--on-surface);
+}
+.inference-dialog-detail,
+.inference-dialog-download,
+.inference-dialog-hint {
+  color: var(--on-variant);
+}
+.inference-dialog-download b {
+  color: var(--on-surface);
+}
+.inference-dialog-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+.inference-dialog-privacy .msr {
+  font-size: 18px;
+  line-height: 1.2;
+}
+.inference-dialog-error {
+  padding: 8px 10px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--error) 40%, var(--outline-var));
+  background: color-mix(in srgb, var(--error) 10%, var(--surface-c));
+  color: var(--error);
+  font-weight: 600;
+}
+.inference-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inference-dialog-actions button {
+  min-height: 40px;
+  padding: 0 14px;
+}
+.inference-dialog-actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--outline-var);
+  background: var(--surface-c);
+  color: var(--on-variant);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.source-chip .msr {
+  font-size: 14px;
+  line-height: 1;
+}
+.source-chip-on-device {
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--outline-var));
+  background: color-mix(in srgb, var(--primary) 12%, var(--surface-c));
+  color: var(--primary);
+}
+.voice-ptt-status-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.voice-ptt-cancel {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+.settings-inference-hint {
+  margin-top: -2px;
+}
+.settings-pref-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.settings-pref-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--on-surface);
+}
+.settings-pref-options {
+  display: flex;
+  gap: 6px;
+}
+.settings-pref-option {
+  flex: 1;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: var(--r-full);
+  border: 1px solid var(--outline-var);
+  background: var(--surface-c);
+  color: var(--on-surface);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.settings-pref-option.selected {
+  border-color: var(--primary);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--primary) 45%, transparent);
+}
+.settings-pref-option:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 28%, transparent);
+}
+.settings-pref-reset {
+  align-self: flex-start;
+  min-height: 32px;
+  padding: 0 2px;
+  font-size: 12.5px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .inference-dialog,
+  .inference-backdrop,
+  .source-chip {
+    transition: none;
+  }
+}

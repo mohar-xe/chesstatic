@@ -100,6 +100,17 @@ to `/api/voice/transcribe`, resolves the transcript through `closestMoves`, and 
 applies the confirmed move. Errors and overload responses stay in-memory for retry; no audio or transcript is logged
 or persisted.
 
+The server is always tried first by default. If STB inference is overloaded, rate-limited, times out, or reports
+high queue/latency (`src/inference/policy.ts`), a shared consent prompt (`src/inference/FallbackPrompt.tsx`) asks
+before using on-device processing; nothing switches silently. The choice (server-first or on-device) is remembered in
+`localStorage` and can be changed or reset in Settings. Prompt cooldowns prevent per-move spam. When the server is
+unset/disabled in local dev, the on-device path may continue automatically but is labelled “On-device”.
+
+On-device voice is lazy and uses the ChessASR asset contract from `mohar-xe/chess_speech#3` (`/models/chess-asr-v1.json`
+manifest + module/parts under `public/models/`, immutable-cached). Until those assets are published in a build, choosing
+on-device voice fails cleanly with retry/type-move guidance; the loader and worker boundary are covered by mocked tests
+in `src/inference/onDeviceVoice.ts`.
+
 ### Game Review
 
 - Paste any PGN or review a game you just played.
@@ -216,6 +227,10 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `src/bots/registry.ts` | Bot list, rating labels, avatar and adapter JSON loading |
 | `src/bots/maia/` | ONNX Runtime Web session (split download, Cache API, progress) and encode/decode/sample worker |
 | `src/voice/` | Push-to-talk foundation: `session.ts` state machine, `useVoiceMove.ts`/`VoiceMoveButton.tsx` UI, `recorder.ts` Web Audio capture, `wav.ts` 16 kHz mono PCM encoding, `transcribe.ts` BFF client |
+| `src/inference/policy.ts` | Shared fallback policy: overload/latency/queue classification, prompt copy, cooldown gate |
+| `src/inference/preferences.ts` | Persisted server-first/on-device preferences with a React binding |
+| `src/inference/FallbackPrompt.tsx` | Accessible consent dialog shared by voice and bots, plus source chip |
+| `src/inference/onDeviceVoice.ts` | Lazy, versioned ChessASR loader boundary with checksum/manifest validation and graceful failure |
 | `src/chess/review.ts` | Pure review maths: win probability, accuracy, classification heuristics, key moments, cached analyzer, `runReview` |
 | `src/chess/openings.ts` | 135-line opening book: names, book cutoff, SAN normalisation |
 | `src/chess/game.ts` | Move records, PGN import/describe/export, SAN helpers, sample Opera Game PGN |
@@ -233,6 +248,7 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `scripts/smoke.ts` | Node smoke test: heuristics, opening legality, real engine boot, full sample review |
 | `scripts/bff-test.ts` | Worker BFF tests with a mocked STB gateway and rate limiter (`npm run test:bff`) |
 | `scripts/voice-ptt-test.tsx` | Voice PTT tests: WAV helpers, transcript resolution, session stale guards, confirmation markup |
+| `scripts/inference-policy-test.tsx` | Fallback policy/preferences/prompt tests plus mocked on-device voice and session consent flows |
 | `scripts/build-demo-analysis.ts` | Precomputes the lobby demo board analysis JSON |
 | `scripts/sync-ort.mjs` | Copies ONNX Runtime Web assets into `public/ort/` |
 | `training/` | Python source for dataset preparation, adapter fitting, and ONNX export/quantization |
@@ -267,6 +283,7 @@ saves need the Worker API. If you host under a sub-path, set Vite `base` accordi
 | `npm run smoke` | Node smoke test with the real WASM engine and full sample review |
 | `npm run test:bff` | STB Worker BFF tests with a mocked gateway/limiter |
 | `npm run test:voice-ptt` | Voice PTT, WAV, resolver, stale-guard and confirmation tests |
+| `npm run test:inference-policy` | Fallback policy, preferences, prompt and on-device voice boundary tests |
 | `npm run demo:analysis` | Regenerate `public/demo/opera-analysis.json` |
 | `npm run sync:ort` | Refresh `public/ort/` from `node_modules/onnxruntime-web` |
 | `npm run db:migrate:local` | Apply D1 migrations to the local database |
