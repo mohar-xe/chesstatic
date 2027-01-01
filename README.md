@@ -56,6 +56,8 @@ exploration. Every engine runs in the visitor's browser, so game review costs $0
   - Maia bots run fully in the browser with ONNX Runtime Web (int8/fp16 backbone, ~27 MB, split in two parts and
     cached with the Cache API). Adapters are ~1 KB JSON embeddings. If the model cannot load, the game falls back to
     Stockfish.
+  - When the Worker BFF is configured (`STB_*` secrets), bot turns are requested server-first through
+    `POST /api/bots/move`; the browser engines remain the explicit on-device fallback.
 - **Game modes**
   - **Professional**: no takebacks; Undo is disabled.
   - **Friendly**: takebacks allowed; Undo takes back your move and the bot's reply. Local two-player games are
@@ -110,6 +112,22 @@ On-device voice is lazy and uses the ChessASR asset contract from `mohar-xe/ches
 manifest + module/parts under `public/models/`, immutable-cached). Until those assets are published in a build, choosing
 on-device voice fails cleanly with retry/type-move guidance; the loader and worker boundary are covered by mocked tests
 in `src/inference/onDeviceVoice.ts`.
+
+### Server-first bots
+
+`useChessGame` requests every bot turn from STB first by default (`src/inference/bots.ts`, `src/inference/botTurn.ts`):
+Stockfish sends `{ fen, engine: 'stockfish', skill, movetimeMs }`, and Maia sends
+`{ fen, engine: 'maia', botId, seed }`. Requests share the 1.5 s bot timeout and the fallback policy in
+`src/inference/policy.ts` (429/503/504/network, queue ≥ 750 ms, latency ≥ 1.5 s, or gateway load hints). Server output
+is re-validated with `chess.js` against the snapshot FEN and generation before it is applied, so stale replies after
+undo/rematch/newGame are discarded and illegal output can never mutate the board.
+
+On overload/timeout/slowness the shared `FallbackPrompt` appears instead of silently swapping engines: **Use on-device
+engine** (existing browser Stockfish/Maia path, with the Maia download size disclosed), **Retry server**, or dismiss to
+an inline paused state with the same actions. The remembered choice is stored alongside the voice preference in
+Settings. A subtle **Server** / **On-device** source chip appears in the game status bar. When the Worker returns
+`503 server_unavailable` (local dev / STB unset), the existing on-device path continues with a one-time notice. No
+prompt is shown and the game never waits forever.
 
 ### Game Review
 
@@ -219,7 +237,7 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `migrations/0002_analytics.sql` | D1 schema for analytics tables |
 | `migrations/0003_multiplayer.sql` | D1 schema for `player_ratings` and `online_games` |
 | `src/App.tsx` | App shell: tabs, theme accent and dark/light state, settings and account dialogs, brand home action |
-| `src/hooks/useChessGame.ts` | Game state machine, bot turn effect, undo/takeback rules, engine cancellation |
+| `src/hooks/useChessGame.ts` | Game state machine, server-first bot turn effect with consent fallback, undo/takeback rules, engine cancellation |
 | `src/hooks/useMultiplayer.ts` | Reconnecting room/queue WebSocket client |
 | `src/components/MultiplayerPanel.tsx` | Multiplayer lobby, quick match, private rooms, online board, clocks, draw/chat |
 | `src/lib/multiplayer.ts` | Shared multiplayer types, guest identity, clock and room-code helpers |
@@ -231,6 +249,8 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `src/inference/preferences.ts` | Persisted server-first/on-device preferences with a React binding |
 | `src/inference/FallbackPrompt.tsx` | Accessible consent dialog shared by voice and bots, plus source chip |
 | `src/inference/onDeviceVoice.ts` | Lazy, versioned ChessASR loader boundary with checksum/manifest validation and graceful failure |
+| `src/inference/bots.ts` | Bot move BFF client: request building, timeout/abort, safe error codes and response validation |
+| `src/inference/botTurn.ts` | Pure bot-turn fallback evaluation, stale/illegal UCI guards and turn-mode selection |
 | `src/chess/review.ts` | Pure review maths: win probability, accuracy, classification heuristics, key moments, cached analyzer, `runReview` |
 | `src/chess/openings.ts` | 135-line opening book: names, book cutoff, SAN normalisation |
 | `src/chess/game.ts` | Move records, PGN import/describe/export, SAN helpers, sample Opera Game PGN |
@@ -249,6 +269,7 @@ The backend is one Worker and a D1 free-tier database, with no server-side analy
 | `scripts/bff-test.ts` | Worker BFF tests with a mocked STB gateway and rate limiter (`npm run test:bff`) |
 | `scripts/voice-ptt-test.tsx` | Voice PTT tests: WAV helpers, transcript resolution, session stale guards, confirmation markup |
 | `scripts/inference-policy-test.tsx` | Fallback policy/preferences/prompt tests plus mocked on-device voice and session consent flows |
+| `scripts/inference-bots-test.tsx` | Bot request/timeout/abort/validation tests, stale/illegal guards and mocked fallback branching |
 | `scripts/build-demo-analysis.ts` | Precomputes the lobby demo board analysis JSON |
 | `scripts/sync-ort.mjs` | Copies ONNX Runtime Web assets into `public/ort/` |
 | `training/` | Python source for dataset preparation, adapter fitting, and ONNX export/quantization |
@@ -284,6 +305,7 @@ saves need the Worker API. If you host under a sub-path, set Vite `base` accordi
 | `npm run test:bff` | STB Worker BFF tests with a mocked gateway/limiter |
 | `npm run test:voice-ptt` | Voice PTT, WAV, resolver, stale-guard and confirmation tests |
 | `npm run test:inference-policy` | Fallback policy, preferences, prompt and on-device voice boundary tests |
+| `npm run test:inference-bots` | Server-first bot request, fallback branching, stale/illegal guard tests |
 | `npm run demo:analysis` | Regenerate `public/demo/opera-analysis.json` |
 | `npm run sync:ort` | Refresh `public/ort/` from `node_modules/onnxruntime-web` |
 | `npm run db:migrate:local` | Apply D1 migrations to the local database |

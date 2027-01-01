@@ -4068,3 +4068,35 @@ i.seg.forced {
     transition: none;
   }
 }
+
+/* ---- Server-first bots: fallback prompt inline stalled state (issue #6) ---- */
+.bot-server-notice {
+  margin: 6px 0 0;
+}
+.bot-fallback-stalled {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid color-mix(in srgb, var(--error) 35%, var(--outline-var));
+  background: color-mix(in srgb, var(--error) 8%, var(--surface-c));
+}
+.bot-fallback-stalled .hint {
+  margin: 0;
+  color: var(--on-surface);
+}
+.bot-fallback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.bot-fallback-actions button {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.status-bar .source-chip {
+  margin-left: 4px;
+}

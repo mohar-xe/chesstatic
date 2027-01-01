@@ -24,6 +24,8 @@ import type { AppUser } from '../lib/authClient';
 import { deleteCloudGame, fetchSavedGames, saveCloudGame, type SavedGame } from '../lib/cloud';
 import { snack } from '../lib/toast';
 import { ROOM_CODE_RE } from '../lib/multiplayer';
+import { FallbackPrompt, ProcessingSourceChip } from '../inference/FallbackPrompt';
+import { inferencePromptCopy } from '../inference/policy';
 
 const BOT_LEVELS = [
   { label: 'Beginner', skill: 0 },
@@ -345,12 +347,17 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
     statusText = `${snapshot.resultReason} — ${outcome} (${snapshot.result})`;
   } else if (config.botEnabled) {
     if (snapshot.turn === config.playerColor) statusText = 'Your move';
-    else if (config.botEngine === 'maia' && maia.status === 'loading') statusText = 'Preparing bot model…';
-    else statusText = thinking ? 'Bot is thinking…' : 'Bot to move';
+    else if (game.botFallback || game.botStalled) statusText = 'Bot turn paused — choose how to continue';
+    else if (config.botEngine === 'maia' && maia.status === 'loading' && game.botSource === 'on-device') {
+      statusText = 'Preparing bot model…';
+    } else statusText = thinking ? 'Bot is thinking…' : 'Bot to move';
   } else {
     statusText = `${snapshot.turn === 'w' ? 'White' : 'Black'} to move`;
   }
   const checkSuffix = !gameOver && snapshot.inCheck ? ' · Check!' : '';
+  const stalledCopy = game.botStalled
+    ? inferencePromptCopy(game.botStalled.signal, 'bot', { retryAfterMs: game.botStalled.retryAfterMs })
+    : null;
 
   const handleReview = () => {
     if (snapshot.status === 'playing') {
@@ -449,10 +456,12 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
             avatarAlt: `${bot.name} avatar`,
             status: sideToMove
               ? thinking
-                ? maia.status === 'loading'
+                ? maia.status === 'loading' && game.botSource === 'on-device'
                   ? 'waking up…'
                   : 'thinking…'
-                : 'to move'
+                : game.botFallback || game.botStalled
+                  ? 'paused'
+                  : 'to move'
               : '',
             active: sideToMove,
           };
@@ -463,7 +472,13 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
           name: 'Stockfish',
           tag: 'Engine',
           sub: level,
-          status: sideToMove ? (thinking ? 'thinking…' : 'to move') : '',
+          status: sideToMove
+            ? thinking
+              ? 'thinking…'
+              : game.botFallback || game.botStalled
+                ? 'paused'
+                : 'to move'
+            : '',
           active: sideToMove,
         };
       }
@@ -847,6 +862,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               {statusText}
               {checkSuffix}
             </span>
+            {config.botEnabled && game.botSource ? <ProcessingSourceChip source={game.botSource} /> : null}
             {thinking && <span className="spinner" aria-hidden="true" />}
           </div>
         </section>
@@ -878,6 +894,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               {statusText}
               {checkSuffix}
             </span>
+            {config.botEnabled && game.botSource ? <ProcessingSourceChip source={game.botSource} /> : null}
             {thinking && <span className="spinner" aria-hidden="true" />}
           </div>
         </section>
@@ -936,6 +953,26 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               {config.gameMode === 'friendly' ? 'Friendly · takebacks on' : 'Professional'}
               {config.blind ? ' · Blindfold' : ''}
             </p>
+            {config.botEnabled && game.botNotice ? (
+              <p className="hint bot-server-notice" role="status">
+                {game.botNotice}
+              </p>
+            ) : null}
+            {config.botEnabled && game.botStalled && stalledCopy ? (
+              <div className="bot-fallback-stalled" role="alert">
+                <p className="hint">
+                  Bot turn paused: {stalledCopy.title}. No move was played.
+                </p>
+                <div className="bot-fallback-actions">
+                  <button type="button" className="btn-filled ripple" onClick={game.retryBotServer}>
+                    Retry server
+                  </button>
+                  <button type="button" className="btn-tonal ripple" onClick={game.useOnDeviceBot}>
+                    Use on-device engine
+                  </button>
+                </div>
+              </div>
+            ) : null}
           </div>
           <button type="button" className="btn-filled ripple" onClick={requestRematch}>
             <span className="msr" aria-hidden="true">
@@ -1097,6 +1134,21 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
         )}
       </aside>
     </div>
+
+    {config.botEnabled && game.botFallback && (
+      <FallbackPrompt
+        open
+        operation="bot"
+        signal={game.botFallback.signal}
+        onUseOnDevice={game.useOnDeviceBot}
+        onRetry={game.retryBotServer}
+        onDismiss={game.dismissBotFallback}
+        onDeviceDownloadLabel={
+          config.botEngine === 'maia' ? 'Maia model (~27 MB)' : 'Stockfish engine (~7 MB)'
+        }
+        retryAfterMs={game.botFallback.retryAfterMs}
+      />
+    )}
 
     {pendingLeave && (
       <div
