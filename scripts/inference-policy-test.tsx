@@ -434,6 +434,25 @@ console.log('on-device voice: lazy loader and graceful failures');
   }
   equal(imported, 0, 'missing manifest never imports the module');
 
+  // Missing assets behind an SPA fallback (index.html with status 200)
+  const spaFallback = createOnDeviceVoiceTranscriber({
+    assumeSupported: true,
+    fetcher: (async () =>
+      new Response('<!doctype html><html><body>app</body></html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      })) as typeof fetch,
+  });
+  try {
+    await spaFallback(new Uint8Array([1, 2, 3]), { signal: new AbortController().signal });
+    check(false, 'SPA fallback manifest should reject');
+  } catch (caught) {
+    check(
+      caught instanceof OnDeviceVoiceError && caught.code === 'missing_assets',
+      'SPA fallback manifest code is missing_assets',
+    );
+  }
+
   // Invalid manifest
   const invalid = createOnDeviceVoiceTranscriber({
     assumeSupported: true,

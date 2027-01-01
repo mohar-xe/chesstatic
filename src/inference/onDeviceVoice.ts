@@ -212,9 +212,23 @@ export function createOnDeviceVoiceTranscriber(
         'Could not download the on-device voice manifest.',
       );
     }
+    let body: string;
+    try {
+      body = await response.text();
+    } catch {
+      throw new OnDeviceVoiceError('invalid_manifest', 'The on-device voice manifest is invalid.');
+    }
+    // A missing asset under the SPA fallback returns index.html with status 200.
+    const contentType = response.headers.get('content-type') ?? '';
+    if (/text\/html/i.test(contentType) || /^\s*</.test(body)) {
+      throw new OnDeviceVoiceError(
+        'missing_assets',
+        'On-device voice assets are not available in this build. Try the server again or type the move.',
+      );
+    }
     let parsed: unknown;
     try {
-      parsed = await response.json();
+      parsed = JSON.parse(body);
     } catch {
       throw new OnDeviceVoiceError('invalid_manifest', 'The on-device voice manifest is invalid.');
     }
