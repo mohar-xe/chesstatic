@@ -16,6 +16,15 @@ import {
 } from '../chess/voice';
 import { legalMoveOptions, type MoveOption } from '../chess/blind';
 import {
+  classifyInferenceOutcome,
+  inferencePromptGate,
+  type InferencePreference,
+  type InferencePromptGate,
+  type InferenceSignal,
+  type InferenceSource,
+} from '../inference/policy';
+import { OnDeviceVoiceError } from '../inference/onDeviceVoice';
+import {
   VoiceTranscribeError,
   transcribeVoiceWav,
   type VoiceTranscribeResult,
@@ -59,6 +68,9 @@ export type VoiceMoveErrorCode =
   | 'timeout'
   | 'unavailable'
   | 'server_unavailable'
+  | 'slow'
+  | 'on_device_unavailable'
+  | 'on_device_failed'
   | 'transcribe'
   | 'apply_failed'
   | 'inactive';
@@ -81,6 +93,10 @@ export type VoiceMoveState = {
   selectedIndex: number;
   snapshot: VoiceMoveSnapshot | null;
   retryAfterMs: number | null;
+  /** Where the latest/current transcription ran. */
+  source: InferenceSource;
+  /** Shared overload/slow classification while in `fallback-prompt`. */
+  fallbackSignal: InferenceSignal | null;
 };
 
 export const IDLE_VOICE_STATE: VoiceMoveState = Object.freeze({
@@ -92,6 +108,8 @@ export const IDLE_VOICE_STATE: VoiceMoveState = Object.freeze({
   selectedIndex: 0,
   snapshot: null,
   retryAfterMs: null,
+  source: 'server',
+  fallbackSignal: null,
 });
 
 export function sameVoiceSnapshot(a: VoiceMoveSnapshot, b: VoiceMoveSnapshot): boolean {
@@ -108,6 +126,12 @@ export type VoiceMoveSessionOptions = {
   getSnapshot: () => VoiceMoveSnapshot | null;
   applyMove: (move: MoveOption) => boolean | Promise<boolean>;
   transcribe?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
+  /** Explicitly consented on-device transcriber (lazy; never called unless chosen). */
+  transcribeOnDevice?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
+  /** Remembered preference; default server-first. */
+  getPreference?: () => InferencePreference;
+  /** Cooldown gate for fallback prompts; defaults to the process-wide gate. */
+  promptGate?: Pick<InferencePromptGate, 'shouldPrompt' | 'noteChoice'>;
   createRecorder?: () => VoiceRecorder;
   maxDurationMs?: number;
   minDurationMs?: number;
@@ -364,17 +388,128 @@ export class VoiceMoveSession {
     await this.startTranscription(clip.wav, snapshot);
   }
 
-  private async startTranscription(wav: Uint8Array, snapshot: VoiceMoveSnapshot): Promise<void> {
+  private preference(): InferencePreference {
+    return this.options.getPreference?.() ?? 'server-first';
+  }
+
+  private promptGate(): Pick<InferencePromptGate, 'shouldPrompt' | 'noteChoice'> {
+    return this.options.promptGate ?? inferencePromptGate;
+  }
+
+  private finishTranscriptResult(
+    result: VoiceTranscribeResult,
+    snapshot: VoiceMoveSnapshot,
+    source: InferenceSource,
+  ): void {
+    const resolution = resolveVoiceTranscript(snapshot.fen, cleanVoiceTranscript(result.text), 5);
+    const heard = resolution.query;
+    if (!resolution.hasMatches) {
+      this.lastWav = null;
+      this.setState({
+        ...IDLE_VOICE_STATE,
+        status: 'error',
+        errorCode: 'no_match',
+        error: heard ? `No legal move matches “${heard}”.` : 'No legal move matches what was heard.',
+        heard: heard || null,
+        source,
+      });
+      return;
+    }
+
+    this.setState({
+      ...IDLE_VOICE_STATE,
+      status: 'confirming',
+      heard: heard || null,
+      candidates: resolution.options,
+      selectedIndex: 0,
+      snapshot,
+      source,
+    });
+  }
+
+  private async startOnDeviceTranscription(
+    wav: Uint8Array,
+    snapshot: VoiceMoveSnapshot,
+    run: number,
+    controller: AbortController,
+  ): Promise<void> {
+    this.setState({
+      ...IDLE_VOICE_STATE,
+      status: 'transcribing',
+      snapshot,
+      source: 'on-device',
+    });
+
+    const transcribeOnDevice = this.options.transcribeOnDevice;
+    if (!transcribeOnDevice) {
+      this.lastWav = null;
+      this.setError(
+        'on_device_unavailable',
+        'On-device voice is not available in this build. Try the server again or type your move.',
+        snapshot,
+      );
+      return;
+    }
+
+    let result: VoiceTranscribeResult;
+    try {
+      result = await transcribeOnDevice(wav, { signal: controller.signal });
+    } catch (error) {
+      if (run !== this.runId || controller.signal.aborted) return;
+      this.abortController = null;
+      if (error instanceof OnDeviceVoiceError) {
+        if (error.code === 'cancelled') return;
+        const code: VoiceMoveErrorCode =
+          error.code === 'transcribe_failed' ? 'on_device_failed' : 'on_device_unavailable';
+        this.lastWav = null;
+        this.setError(code, error.message, snapshot);
+        return;
+      }
+      this.lastWav = null;
+      this.setError(
+        'on_device_failed',
+        'On-device voice could not transcribe that clip. Try the server again or type your move.',
+        snapshot,
+      );
+      return;
+    }
+
+    if (run !== this.runId || controller.signal.aborted) return;
+    this.abortController = null;
+
+    const live = this.options.getSnapshot();
+    if (!live || !sameVoiceSnapshot(live, snapshot)) {
+      this.invalidate('Position changed — move not applied.');
+      return;
+    }
+    this.finishTranscriptResult(result, snapshot, 'on-device');
+  }
+
+  private async startTranscription(
+    wav: Uint8Array,
+    snapshot: VoiceMoveSnapshot,
+    forcedSource?: InferenceSource,
+  ): Promise<void> {
     this.runId += 1;
     const run = this.runId;
     this.stopRecorderAndAbort();
     this.abortController = new AbortController();
     const controller = this.abortController;
 
+    const preference = this.preference();
+    const source: InferenceSource =
+      forcedSource ?? (preference === 'on-device' && this.options.transcribeOnDevice ? 'on-device' : 'server');
+
+    if (source === 'on-device') {
+      await this.startOnDeviceTranscription(wav, snapshot, run, controller);
+      return;
+    }
+
     this.setState({
       ...IDLE_VOICE_STATE,
       status: 'transcribing',
       snapshot,
+      source: 'server',
     });
 
     const transcribe = this.options.transcribe ?? transcribeVoiceWav;
@@ -386,7 +521,24 @@ export class VoiceMoveSession {
       this.abortController = null;
       if (error instanceof VoiceTranscribeError) {
         if (error.code === 'aborted') return;
-        if (error.fallback) {
+        const signal = classifyInferenceOutcome({
+          operation: 'voice',
+          ok: false,
+          code: error.code,
+          status: error.status,
+          timedOut: error.code === 'timeout',
+          network: error.code === 'network',
+        });
+
+        // Server disabled (local dev/unset STB): use on-device without a noisy
+        // modal, but label the source. Never silently swap on overload/timeout.
+        if (signal.autoOnDevice && this.options.transcribeOnDevice) {
+          await this.startOnDeviceTranscription(wav, snapshot, run, controller);
+          return;
+        }
+
+        const promptAllowed = signal.prompt && this.promptGate().shouldPrompt('voice', signal, preference);
+        if (promptAllowed) {
           this.setState({
             ...IDLE_VOICE_STATE,
             status: 'fallback-prompt',
@@ -394,15 +546,17 @@ export class VoiceMoveSession {
             errorCode: mapTranscribeCode(error.code),
             snapshot,
             retryAfterMs: error.retryAfterMs,
+            source: 'server',
+            fallbackSignal: signal,
           });
           return;
         }
         this.lastWav = null;
-        this.setError(mapTranscribeCode(error.code), error.message);
+        this.setError(mapTranscribeCode(error.code), error.message, snapshot);
         return;
       }
       this.lastWav = null;
-      this.setError('transcribe', 'Voice transcription failed. Try again or type your move.');
+      this.setError('transcribe', 'Voice transcription failed. Try again or type your move.', snapshot);
       return;
     }
 
@@ -415,31 +569,32 @@ export class VoiceMoveSession {
       return;
     }
 
-    const resolution = resolveVoiceTranscript(snapshot.fen, cleanVoiceTranscript(result.text), 5);
-    const heard = resolution.query;
-    if (!resolution.hasMatches) {
-      this.lastWav = null;
+    // A technically successful response can still be over the latency/queue
+    // budget. Prompt for consent instead of silently switching or applying.
+    const slowSignal = classifyInferenceOutcome({
+      operation: 'voice',
+      ok: true,
+      latencyMs: result.meta.latencyMs,
+      queueWaitMs: result.meta.queueWaitMs,
+      load: result.meta.load,
+    });
+    if (slowSignal.prompt && this.promptGate().shouldPrompt('voice', slowSignal, preference)) {
       this.setState({
         ...IDLE_VOICE_STATE,
-        status: 'error',
-        errorCode: 'no_match',
-        error: heard ? `No legal move matches “${heard}”.` : 'No legal move matches what was heard.',
-        heard: heard || null,
+        status: 'fallback-prompt',
+        error: 'Server voice response was slower than usual.',
+        errorCode: 'slow',
+        snapshot,
+        source: 'server',
+        fallbackSignal: slowSignal,
       });
       return;
     }
 
-    this.setState({
-      ...IDLE_VOICE_STATE,
-      status: 'confirming',
-      heard: heard || null,
-      candidates: resolution.options,
-      selectedIndex: 0,
-      snapshot,
-    });
+    this.finishTranscriptResult(result, snapshot, 'server');
   }
 
-  /** Retry transcription of the same clip after a fallback prompt. */
+  /** Explicit server retry of the same clip after a fallback prompt. */
   async retry(): Promise<void> {
     if (this.state.status !== 'fallback-prompt' || !this.lastWav || !this.state.snapshot) {
       this.cancel();
@@ -450,7 +605,25 @@ export class VoiceMoveSession {
       this.invalidate('Position changed — move not applied.');
       return;
     }
-    await this.startTranscription(this.lastWav, live);
+    await this.startTranscription(this.lastWav, live, 'server');
+  }
+
+  /**
+   * Explicit consent to process the same clip on-device after a fallback
+   * prompt. Still resolves through the legal mask and requires confirmation.
+   */
+  async useOnDevice(): Promise<void> {
+    if (this.state.status !== 'fallback-prompt' || !this.lastWav || !this.state.snapshot) {
+      this.cancel();
+      return;
+    }
+    const live = this.options.getSnapshot();
+    if (!live || !sameVoiceSnapshot(live, this.state.snapshot)) {
+      this.invalidate('Position changed — move not applied.');
+      return;
+    }
+    this.promptGate().noteChoice('voice');
+    await this.startTranscription(this.lastWav, live, 'on-device');
   }
 
   /** Cancel capture/transcription/confirmation; never applies a move. */

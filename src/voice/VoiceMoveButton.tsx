@@ -7,6 +7,18 @@ import {
   type RefObject,
 } from 'react';
 import type { MoveOption } from '../chess/blind';
+import { FallbackPrompt, ProcessingSourceChip } from '../inference/FallbackPrompt';
+import {
+  CHESS_ASR_DOWNLOAD_LABEL,
+  type OnDeviceVoiceTranscriber,
+} from '../inference/onDeviceVoice';
+import {
+  classifyInferenceOutcome,
+  type InferencePreference,
+  type InferencePromptGate,
+  type InferenceSignal,
+} from '../inference/policy';
+import { inferencePreferences } from '../inference/preferences';
 import { useVoiceMove } from './useVoiceMove';
 import type { VoiceRecorder } from './recorder';
 import type { VoiceTranscribeResult } from './transcribe';
@@ -177,6 +189,11 @@ export type VoiceMoveButtonProps = {
   label?: string;
   /** Optional test seams. */
   transcribe?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
+  /** On-device transcriber (lazy); defaults to the ChessASR asset loader. */
+  transcribeOnDevice?: OnDeviceVoiceTranscriber;
+  getPreference?: () => InferencePreference;
+  promptGate?: Pick<InferencePromptGate, 'shouldPrompt' | 'noteChoice'>;
+  onDeviceDownloadLabel?: string;
   createRecorder?: () => VoiceRecorder;
   maxDurationMs?: number;
   minDurationMs?: number;
@@ -198,6 +215,10 @@ export function VoiceMoveButton({
   inactiveHint,
   label = 'Dictate move',
   transcribe,
+  transcribeOnDevice,
+  getPreference,
+  promptGate,
+  onDeviceDownloadLabel = CHESS_ASR_DOWNLOAD_LABEL,
   createRecorder,
   maxDurationMs,
   minDurationMs,
@@ -211,6 +232,9 @@ export function VoiceMoveButton({
     gameId,
     onConfirmMove,
     transcribe,
+    transcribeOnDevice,
+    getPreference,
+    promptGate,
     createRecorder,
     maxDurationMs,
     minDurationMs,
@@ -225,7 +249,14 @@ export function VoiceMoveButton({
   const feedbackId = useId();
 
   const isConfirming = voice.status === 'confirming';
-  const isFeedback = voice.status === 'error' || voice.status === 'fallback-prompt';
+  const isFallback = voice.status === 'fallback-prompt';
+  const isFeedback = voice.status === 'error';
+  const isTranscribingOnDevice = voice.status === 'transcribing' && voice.source === 'on-device';
+  const showSourceChip =
+    voice.source === 'on-device' ||
+    voice.status === 'transcribing' ||
+    voice.status === 'confirming' ||
+    voice.status === 'fallback-prompt';
   const buttonDisabled = !active || voice.status === 'transcribing' || voice.status === 'confirming';
   const selectedMove =
     voice.status === 'confirming'
@@ -337,10 +368,14 @@ export function VoiceMoveButton({
         : voice.status === 'recording'
           ? 'Listening… release to transcribe.'
           : voice.status === 'transcribing'
-            ? 'Transcribing…'
+            ? isTranscribingOnDevice
+              ? 'Transcribing on this device…'
+              : 'Transcribing…'
             : voice.status === 'confirming'
               ? 'Confirm or cancel the recognized move.'
-              : '';
+              : voice.status === 'fallback-prompt'
+                ? 'Server voice is busy or slow. Choose how to continue.'
+                : '';
 
   const handleDialogKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'Tab') return;
@@ -380,6 +415,25 @@ export function VoiceMoveButton({
     onRequestTypeMove?.(heard);
     triggerRef.current?.focus();
   };
+
+  const useOnDeviceFromPrompt = () => {
+    inferencePreferences.setPreference('voice', 'on-device');
+    void voice.useOnDevice();
+  };
+
+  const retryServerFromPrompt = () => {
+    inferencePreferences.setPreference('voice', 'server-first');
+    void voice.retry();
+  };
+
+  const fallbackSignal: InferenceSignal =
+    voice.fallbackSignal ??
+    classifyInferenceOutcome({
+      operation: 'voice',
+      ok: false,
+      code: voice.errorCode === 'transcribe' ? 'unavailable' : voice.errorCode,
+      timedOut: voice.errorCode === 'timeout',
+    });
 
   return (
     <div className={`voice-ptt${voice.status === 'recording' ? ' recording' : ''}`}>
@@ -422,23 +476,50 @@ export function VoiceMoveButton({
                 : label}
         </span>
       </button>
-      <p id={statusId} className="voice-ptt-status" role="status" aria-live="polite" aria-atomic="true">
-        {statusText}
-      </p>
+      <div className="voice-ptt-status-row">
+        <p id={statusId} className="voice-ptt-status" role="status" aria-live="polite" aria-atomic="true">
+          {statusText}
+        </p>
+        {showSourceChip ? <ProcessingSourceChip source={voice.source} /> : null}
+        {isTranscribingOnDevice ? (
+          <button
+            type="button"
+            className="btn-text voice-ptt-cancel"
+            onClick={cancelAndRefocus}
+          >
+            Cancel
+          </button>
+        ) : null}
+      </div>
       {!active && inactiveHint ? <p className="voice-ptt-hint">{inactiveHint}</p> : null}
       {isFeedback ? (
         <div id={feedbackId}>
           <VoiceFeedback
-            status={voice.status === 'fallback-prompt' ? 'fallback-prompt' : 'error'}
+            status="error"
             error={voice.error}
             heard={voice.heard}
             errorCode={voice.errorCode}
-            hasAudioRetry={voice.status === 'fallback-prompt'}
+            hasAudioRetry={false}
             onRetry={retryFromFeedback}
             onCancel={cancelAndRefocus}
             onTypeMove={onRequestTypeMove ? typeMoveFromFeedback : undefined}
           />
         </div>
+      ) : null}
+      {isFallback ? (
+        <FallbackPrompt
+          open
+          operation="voice"
+          signal={fallbackSignal}
+          onUseOnDevice={useOnDeviceFromPrompt}
+          onRetry={retryServerFromPrompt}
+          onDismiss={cancelAndRefocus}
+          onCancel={cancelAndRefocus}
+          onTypeMove={onRequestTypeMove ? typeMoveFromFeedback : undefined}
+          onDeviceDownloadLabel={onDeviceDownloadLabel}
+          retryAfterMs={voice.retryAfterMs}
+          returnFocusRef={triggerRef}
+        />
       ) : null}
       {isConfirming ? (
         <VoiceConfirmDialog

@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { ACCENTS, type Accent } from '../lib/appearance';
 import { isSoundEnabled, playMoveSound, setSoundEnabled } from '../lib/sounds';
+import {
+  inferencePreferences,
+  useInferencePreference,
+} from '../inference/preferences';
 
 type Props = {
   open: boolean;
@@ -11,6 +15,8 @@ type Props = {
 
 export function SettingsDialog({ open, accent, onAccentChange, onClose }: Props) {
   const [soundOn, setSoundOn] = useState(isSoundEnabled);
+  const [voicePreference, setVoicePreference] = useInferencePreference('voice');
+  const [botPreference, setBotPreference] = useInferencePreference('bot');
 
   useEffect(() => {
     if (open) setSoundOn(isSoundEnabled());
@@ -100,6 +106,59 @@ export function SettingsDialog({ open, accent, onAccentChange, onClose }: Props)
           <span className="toggle-track" aria-hidden="true">
             <span className="toggle-thumb" />
           </span>
+        </button>
+        <p className="field-label settings-label">Inference processing</p>
+        <p className="hint settings-inference-hint">
+          Server is tried first. If it is busy or slow you will be asked before anything runs on this device.
+        </p>
+        <div className="settings-pref-row" role="radiogroup" aria-label="Voice processing">
+          <span className="settings-pref-label">Voice moves</span>
+          <div className="settings-pref-options">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={voicePreference === 'server-first'}
+              className={`settings-pref-option${voicePreference === 'server-first' ? ' selected' : ''}`}
+              onClick={() => setVoicePreference('server-first')}
+            >
+              Server first
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={voicePreference === 'on-device'}
+              className={`settings-pref-option${voicePreference === 'on-device' ? ' selected' : ''}`}
+              onClick={() => setVoicePreference('on-device')}
+            >
+              On-device
+            </button>
+          </div>
+        </div>
+        <div className="settings-pref-row" role="radiogroup" aria-label="Bot processing">
+          <span className="settings-pref-label">Bots</span>
+          <div className="settings-pref-options">
+            <button
+              type="button"
+              role="radio"
+              aria-checked={botPreference === 'server-first'}
+              className={`settings-pref-option${botPreference === 'server-first' ? ' selected' : ''}`}
+              onClick={() => setBotPreference('server-first')}
+            >
+              Server first
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={botPreference === 'on-device'}
+              className={`settings-pref-option${botPreference === 'on-device' ? ' selected' : ''}`}
+              onClick={() => setBotPreference('on-device')}
+            >
+              On-device
+            </button>
+          </div>
+        </div>
+        <button type="button" className="btn-text settings-pref-reset" onClick={() => inferencePreferences.reset()}>
+          Reset inference choices to Server first
         </button>
         <p className="hint">Use the theme button in the top bar to switch between dark and light.</p>
       </div>

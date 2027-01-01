@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { MoveOption } from '../chess/blind';
 import { createBrowserRecorder, type VoiceRecorder } from './recorder';
+import { inferencePreferences } from '../inference/preferences';
+import {
+  createOnDeviceVoiceTranscriber,
+  type OnDeviceVoiceTranscriber,
+} from '../inference/onDeviceVoice';
+import type {
+  InferencePreference,
+  InferencePromptGate,
+} from '../inference/policy';
 import {
   VoiceMoveSession,
   type VoiceMoveSnapshot,
@@ -21,16 +30,23 @@ export type UseVoiceMoveOptions = {
   gameId?: string | null;
   onConfirmMove: (move: MoveOption) => boolean | Promise<boolean>;
   transcribe?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
+  /** Explicitly consented on-device transcriber; defaults to lazy ChessASR loader. */
+  transcribeOnDevice?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
+  getPreference?: () => InferencePreference;
+  promptGate?: Pick<InferencePromptGate, 'shouldPrompt' | 'noteChoice'>;
   createRecorder?: () => VoiceRecorder;
   maxDurationMs?: number;
   minDurationMs?: number;
 };
+
+const defaultOnDeviceVoice: OnDeviceVoiceTranscriber = createOnDeviceVoiceTranscriber();
 
 export type VoiceMoveController = VoiceMoveState & {
   start: () => void;
   stop: () => void;
   cancel: () => void;
   retry: () => Promise<void>;
+  useOnDevice: () => Promise<void>;
   selectCandidate: (index: number) => void;
   confirm: () => Promise<boolean>;
   invalidate: (message?: string) => void;
@@ -64,6 +80,11 @@ export function useVoiceMove(options: UseVoiceMoveOptions): VoiceMoveController 
         applyMove: (move) => optionsRef.current.onConfirmMove(move),
         transcribe: (wav, harnessOptions) =>
           (optionsRef.current.transcribe ?? transcribeVoiceWav)(wav, harnessOptions),
+        transcribeOnDevice: (wav, harnessOptions) =>
+          (optionsRef.current.transcribeOnDevice ?? defaultOnDeviceVoice)(wav, harnessOptions),
+        getPreference: () =>
+          optionsRef.current.getPreference?.() ?? inferencePreferences.getPreference('voice'),
+        promptGate: optionsRef.current.promptGate,
         createRecorder: () => (optionsRef.current.createRecorder ?? createBrowserRecorder)(),
         maxDurationMs: options.maxDurationMs,
         minDurationMs: options.minDurationMs,
@@ -118,6 +139,7 @@ export function useVoiceMove(options: UseVoiceMoveOptions): VoiceMoveController 
       },
       cancel: () => session.cancel(),
       retry: () => session.retry(),
+      useOnDevice: () => session.useOnDevice(),
       selectCandidate: (index: number) => session.selectCandidate(index),
       confirm: () => session.confirmSelected(),
       invalidate: (message?: string) => session.invalidate(message),
