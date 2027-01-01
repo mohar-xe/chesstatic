@@ -39,6 +39,15 @@
       "new_sqlite_classes": ["InferenceLimiter"]
     }
   ],
+  "previews": {
+    "durable_objects": {
+      "bindings": [
+        { "name": "GAME_ROOM", "class_name": "GameRoom" },
+        { "name": "MATCHMAKER", "class_name": "Matchmaker" },
+        { "name": "INFERENCE_LIMITER", "class_name": "InferenceLimiter" }
+      ]
+    }
+  },
   "observability": {
     "enabled": true
   }
