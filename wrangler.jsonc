@@ -18,16 +18,25 @@
       "migrations_dir": "migrations"
     }
   ],
+  "vars": {
+    "STB_VOICE_TIMEOUT_MS": "4000",
+    "STB_BOT_TIMEOUT_MS": "1500"
+  },
   "durable_objects": {
     "bindings": [
       { "name": "GAME_ROOM", "class_name": "GameRoom" },
-      { "name": "MATCHMAKER", "class_name": "Matchmaker" }
+      { "name": "MATCHMAKER", "class_name": "Matchmaker" },
+      { "name": "INFERENCE_LIMITER", "class_name": "InferenceLimiter" }
     ]
   },
   "migrations": [
     {
       "tag": "v1-multiplayer",
       "new_sqlite_classes": ["GameRoom", "Matchmaker"]
+    },
+    {
+      "tag": "v2-inference-limiter",
+      "new_sqlite_classes": ["InferenceLimiter"]
     }
   ],
   "observability": {
