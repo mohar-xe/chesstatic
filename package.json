@@ -16,7 +16,8 @@
     "demo:analysis": "tsx scripts/build-demo-analysis.ts",
     "db:migrate:local": "wrangler d1 migrations apply chesstatic-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply chesstatic-db --remote",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "test:voice-ptt": "tsx --tsconfig tsconfig.app.json scripts/voice-ptt-test.tsx"
   },
   "dependencies": {
     "@indiefoundry/maia2-onnx": "^0.1.0",
