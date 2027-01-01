@@ -18,7 +18,8 @@
     "db:migrate:remote": "wrangler d1 migrations apply chesstatic-db --remote",
     "deploy": "npm run build && wrangler deploy",
     "test:voice-ptt": "tsx --tsconfig tsconfig.app.json scripts/voice-ptt-test.tsx",
-    "test:inference-policy": "tsx --tsconfig tsconfig.app.json scripts/inference-policy-test.tsx"
+    "test:inference-policy": "tsx --tsconfig tsconfig.app.json scripts/inference-policy-test.tsx",
+    "test:inference-bots": "tsx --tsconfig tsconfig.app.json scripts/inference-bots-test.tsx"
   },
   "dependencies": {
     "@indiefoundry/maia2-onnx": "^0.1.0",
