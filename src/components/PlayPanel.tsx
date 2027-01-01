@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BoardArea } from './BoardArea';
 import { BlindMoveInput } from './BlindMoveInput';
 import { BlindToggle } from './BlindToggle';
@@ -8,8 +8,13 @@ import { MultiplayerPanel } from './MultiplayerPanel';
 import { EvalBar } from './EvalBar';
 import { EvalToggle } from './EvalToggle';
 import { MiniPiece } from './pieces';
+import { TypedMoveSheet } from './TypedMoveSheet';
 import { formatRelativeDate } from './classification';
+import type { MoveOption } from '../chess/blind';
 import { useChessGame, type BotEngineKind, type GameMode, type PlayerColor } from '../hooks/useChessGame';
+import { VoiceMoveButton } from '../voice/VoiceMoveButton';
+import type { VoiceMoveSnapshot } from '../voice/session';
+import { applyVoiceMoveToGame, botVoiceGate, localVoiceGate } from '../voice/surfaces';
 import { useLiveEval } from '../hooks/useLiveEval';
 import { importPlayedMoves, type GameImport } from '../chess/game';
 import { useEngineStatus } from '../engine/client';
@@ -166,9 +171,16 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
   const [savedGames, setSavedGames] = useState<SavedGame[]>([]);
   const [savingGame, setSavingGame] = useState(false);
   const [multiActive, setMultiActive] = useState(false);
+  const [voiceHighlight, setVoiceHighlight] = useState<MoveOption | null>(null);
+  const [typedMoveOpen, setTypedMoveOpen] = useState(false);
+  const [typedMoveHeard, setTypedMoveHeard] = useState<string | null>(null);
+  const [blindFocusRequest, setBlindFocusRequest] = useState(0);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const homeHandledRef = useRef(homeRequest);
   const userId = user?.id ?? null;
+  const handleVoiceHighlight = useCallback((move: MoveOption | null) => {
+    setVoiceHighlight(move);
+  }, []);
 
   useEffect(() => {
     void probeMaiaCache();
@@ -195,13 +207,30 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
     };
   }, [userId]);
 
-  const { snapshot, config, thinking, orientation } = game;
+  const { snapshot, config, gameId, thinking, orientation } = game;
   const liveEvalEnabled =
     stage === 'game' && config.showEval && !config.blind && (!config.botEnabled || config.gameMode === 'friendly');
   const liveEval = useLiveEval(liveEvalEnabled, snapshot.fen, config.botEnabled && thinking);
   const gameOver = snapshot.status !== 'playing';
   const selectedOption = findOption(selectedKey);
   const activeMaiaBot = config.botEnabled && config.botEngine === 'maia' ? getMaiaBot(config.maiaBotId) : null;
+  const voiceGameId = `game-${gameId}`;
+  const voiceGate = config.botEnabled
+    ? botVoiceGate({
+        gameOver,
+        playerTurn: snapshot.turn === config.playerColor,
+        botThinking: thinking,
+        botPaused: Boolean(game.botFallback || game.botStalled),
+        blind: config.blind,
+      })
+    : localVoiceGate({ gameOver, blind: config.blind });
+  const voiceArrows = useMemo(
+    () =>
+      voiceHighlight
+        ? [{ startSquare: voiceHighlight.from, endSquare: voiceHighlight.to, color: '#ffc857' }]
+        : [],
+    [voiceHighlight],
+  );
 
   // The topbar brand asks for the home screen. A live game needs confirmation first.
   useEffect(() => {
@@ -212,6 +241,8 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
       setPendingLeave('home');
       return;
     }
+    setTypedMoveOpen(false);
+    setTypedMoveHeard(null);
     if (stage === 'game') game.abandon();
     setStage('menu');
   }, [homeRequest, stage, snapshot.status]);
@@ -236,9 +267,15 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pendingLeave]);
 
+  const closeTypedMove = () => {
+    setTypedMoveOpen(false);
+    setTypedMoveHeard(null);
+  };
+
   const confirmLeave = () => {
     const action = pendingLeave;
     setPendingLeave(null);
+    closeTypedMove();
     if (game.snapshot.status === 'playing') game.resign();
     else game.abandon();
     if (action === 'rematch') {
@@ -254,6 +291,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
 
   const leaveGame = () => {
     if (snapshot.status !== 'playing') {
+      closeTypedMove();
       game.abandon();
       setStage('menu');
       return;
@@ -290,6 +328,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
 
   const startBotGame = () => {
     if (!selectedOption) return;
+    closeTypedMove();
     const playerColor: PlayerColor = colorPref === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : colorPref;
     game.newGame({
       botEnabled: true,
@@ -305,6 +344,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
   };
 
   const startLocalGame = () => {
+    closeTypedMove();
     game.newGame({
       botEnabled: false,
       playerColor: 'w',
@@ -330,6 +370,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
   };
 
   const openBotPicker = () => {
+    closeTypedMove();
     game.abandon();
     setSelectedKey(
       config.botEnabled
@@ -433,6 +474,28 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
       setSavedGames(previous);
       snack(err instanceof Error ? `Could not delete game: ${err.message}` : 'Could not delete game');
     }
+  };
+
+  const handleVoiceConfirm = (move: MoveOption, voiceSnapshot: VoiceMoveSnapshot): boolean => {
+    if (
+      voiceSnapshot.gameId !== voiceGameId ||
+      voiceSnapshot.fen !== snapshot.fen ||
+      voiceSnapshot.turn !== snapshot.turn ||
+      voiceSnapshot.ply !== snapshot.moves.length
+    ) {
+      return false;
+    }
+    return applyVoiceMoveToGame(game.tryMove, move);
+  };
+
+  const handleVoiceRequestTypeMove = (heard?: string) => {
+    if (config.blind) {
+      // Blindfold already has the typed BlindMoveInput in the panel; just focus it.
+      setBlindFocusRequest((current) => current + 1);
+      return;
+    }
+    setTypedMoveHeard(heard ?? null);
+    setTypedMoveOpen(true);
   };
 
   const topSide: PlayerColor = orientation === 'white' ? 'b' : 'w';
@@ -846,11 +909,22 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
               <BlindMoveInput
                 key={snapshot.fen}
                 fen={snapshot.fen}
-                active={!gameOver && !(config.botEnabled && snapshot.turn !== config.playerColor)}
+                active={voiceGate.active}
                 onMove={game.tryMove}
-                inactiveHint={
-                  gameOver ? 'Game over.' : config.botEnabled ? 'Waiting for the bot…' : undefined
-                }
+                inactiveHint={voiceGate.inactiveHint}
+                focusRequest={blindFocusRequest}
+              />
+              <VoiceMoveButton
+                fen={snapshot.fen}
+                turn={snapshot.turn}
+                ply={snapshot.moves.length}
+                active={voiceGate.active}
+                surface={voiceGate.surface}
+                gameId={voiceGameId}
+                onConfirmMove={handleVoiceConfirm}
+                onRequestTypeMove={handleVoiceRequestTypeMove}
+                inactiveHint={voiceGate.inactiveHint}
+                boardVisible={false}
               />
             </div>
             <PlayerStrip {...stripFor(bottomSide)} />
@@ -880,6 +954,7 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
                   lastMove={snapshot.lastMove}
                   lastMoveSan={snapshot.moves[snapshot.moves.length - 1]?.san}
                   lastMovePly={snapshot.moves.length - 1}
+                  arrows={voiceArrows}
                   onMove={game.tryMove}
                   onReviewFinish={handleReview}
                 />
@@ -896,6 +971,21 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
             </span>
             {config.botEnabled && game.botSource ? <ProcessingSourceChip source={game.botSource} /> : null}
             {thinking && <span className="spinner" aria-hidden="true" />}
+          </div>
+          <div className="voice-move-bar">
+            <VoiceMoveButton
+              fen={snapshot.fen}
+              turn={snapshot.turn}
+              ply={snapshot.moves.length}
+              active={voiceGate.active}
+              surface={voiceGate.surface}
+              gameId={voiceGameId}
+              onConfirmMove={handleVoiceConfirm}
+              onRequestTypeMove={handleVoiceRequestTypeMove}
+              boardVisible
+              onHighlightMove={handleVoiceHighlight}
+              inactiveHint={voiceGate.inactiveHint}
+            />
           </div>
         </section>
       )}
@@ -1147,6 +1237,17 @@ export function PlayPanel({ user, onRequireAuth, onReview, onActiveGameChange, h
           config.botEngine === 'maia' ? 'Maia model (~27 MB)' : 'Stockfish engine (~7 MB)'
         }
         retryAfterMs={game.botFallback.retryAfterMs}
+      />
+    )}
+
+    {!config.blind && typedMoveOpen && (
+      <TypedMoveSheet
+        fen={snapshot.fen}
+        active={voiceGate.active}
+        onMove={game.tryMove}
+        onClose={closeTypedMove}
+        initialQuery={typedMoveHeard ?? undefined}
+        inactiveHint={voiceGate.inactiveHint}
       />
     )}
 

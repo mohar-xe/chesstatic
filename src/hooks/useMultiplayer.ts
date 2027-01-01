@@ -159,7 +159,11 @@ export function useMultiplayer(user: AppUser | null) {
 
   const send = useCallback((payload: Record<string, unknown>) => {
     const ws = socketRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(payload));
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(payload));
+      return true;
+    }
+    return false;
   }, []);
 
   const enterRoom = useCallback((rawCode: string): boolean => {

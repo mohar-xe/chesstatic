@@ -124,7 +124,7 @@ export function sameVoiceSnapshot(a: VoiceMoveSnapshot, b: VoiceMoveSnapshot): b
 
 export type VoiceMoveSessionOptions = {
   getSnapshot: () => VoiceMoveSnapshot | null;
-  applyMove: (move: MoveOption) => boolean | Promise<boolean>;
+  applyMove: (move: MoveOption, snapshot: VoiceMoveSnapshot) => boolean | Promise<boolean>;
   transcribe?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
   /** Explicitly consented on-device transcriber (lazy; never called unless chosen). */
   transcribeOnDevice?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
@@ -678,7 +678,7 @@ export class VoiceMoveSession {
 
     let result: boolean | Promise<boolean>;
     try {
-      result = this.options.applyMove(legal);
+      result = this.options.applyMove(legal, captured);
     } catch {
       result = false;
     }

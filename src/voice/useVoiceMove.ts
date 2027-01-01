@@ -28,7 +28,7 @@ export type UseVoiceMoveOptions = {
   active: boolean;
   surface?: string;
   gameId?: string | null;
-  onConfirmMove: (move: MoveOption) => boolean | Promise<boolean>;
+  onConfirmMove: (move: MoveOption, snapshot: VoiceMoveSnapshot) => boolean | Promise<boolean>;
   transcribe?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
   /** Explicitly consented on-device transcriber; defaults to lazy ChessASR loader. */
   transcribeOnDevice?: (wav: Uint8Array, options: { signal: AbortSignal }) => Promise<VoiceTranscribeResult>;
@@ -77,7 +77,7 @@ export function useVoiceMove(options: UseVoiceMoveOptions): VoiceMoveController 
             surface: current.surface ?? '',
           };
         },
-        applyMove: (move) => optionsRef.current.onConfirmMove(move),
+        applyMove: (move, snapshot) => optionsRef.current.onConfirmMove(move, snapshot),
         transcribe: (wav, harnessOptions) =>
           (optionsRef.current.transcribe ?? transcribeVoiceWav)(wav, harnessOptions),
         transcribeOnDevice: (wav, harnessOptions) =>
